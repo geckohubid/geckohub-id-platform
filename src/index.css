@@ -1,0 +1,1091 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ========================================================
+   Global Design Tokens — GeckoHub.Id Clean Emerald UI
+   ======================================================== */
+:root {
+  --gh-bg: #ffffff;
+  --gh-bg-secondary: #f8fafc;
+  --gh-surface: #f1f5f9;
+  --gh-surface-hover: #e2e8f0;
+  --gh-text-primary: #172033;
+  --gh-text-secondary: #64748b;
+  --gh-placeholder: #94a3b8;
+  --gh-border: #cbd5e1;
+  --gh-border-soft: #e2e8f0;
+  --gh-emerald: #059669;
+  --gh-emerald-dark: #047857;
+  --gh-emerald-light: #d1fae5;
+  --gh-emerald-soft: #ecfdf5;
+  --gh-emerald-border: #6ee7b7;
+  --gh-danger: #dc2626;
+  --gh-danger-dark: #b91c1c;
+  --gh-danger-light: #fee2e2;
+  --gh-danger-soft: #fef2f2;
+  --gh-danger-border: #fca5a5;
+  --gh-warning: #d97706;
+  --gh-warning-dark: #b45309;
+  --gh-warning-light: #fef3c7;
+  --gh-warning-soft: #fffbeb;
+  --gh-warning-border: #fcd34d;
+  --gh-info: #1d4ed8;
+  --gh-info-light: #dbeafe;
+  --gh-info-border: #93c5fd;
+  --gh-shadow-sm: 0 1px 2px 0 rgba(15, 23, 42, 0.05);
+  --gh-shadow-md: 0 6px 18px -4px rgba(15, 23, 42, 0.08), 0 2px 6px -2px rgba(15, 23, 42, 0.04);
+  --gh-shadow-lg: 0 14px 32px -8px rgba(15, 23, 42, 0.12), 0 6px 12px -6px rgba(15, 23, 42, 0.06);
+}
+
+/* Performance: skip layout/paint for offscreen marketplace & auction cards */
+.gh-card-cv {
+  content-visibility: auto;
+  contain-intrinsic-size: 0 380px;
+}
+
+/* Preserve Dark Mode base when user manually toggles Dark Mode */
+html.dark,
+html.dark body {
+  background-color: #0a0a0a;
+  color: #f5f5f5;
+}
+
+/* Custom sleek horizontal scrollbar without visible line */
+.horizontal-menu-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.horizontal-menu-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* Custom vertical scrollbar for modal */
+.modal-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--gh-emerald) rgba(203, 213, 225, 0.4);
+}
+
+.modal-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.modal-scroll::-webkit-scrollbar-track {
+  background: rgba(241, 245, 249, 0.9);
+  border-radius: 9999px;
+}
+
+.modal-scroll::-webkit-scrollbar-thumb {
+  background: var(--gh-emerald);
+  border-radius: 9999px;
+}
+
+.modal-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--gh-emerald-dark);
+}
+
+html.dark .modal-scroll {
+  scrollbar-color: #10b981 rgba(255, 255, 255, 0.1);
+}
+
+html.dark .modal-scroll::-webkit-scrollbar-track {
+  background: rgba(0, 0, 0, 0.25);
+}
+
+/* ========================================================
+   Clean Emerald UI — Global Light Mode Theme (.theme-white)
+   Default standard theme across all pages, dashboards,
+   modals, forms, tables, cards, and notifications.
+   ======================================================== */
+.theme-white,
+.theme-white body {
+  background-color: var(--gh-bg) !important;
+  color: var(--gh-text-primary) !important;
+  color-scheme: light;
+}
+
+/* --- 1. Main Surfaces & Neutral Backgrounds --- */
+.theme-white .bg-neutral-950,
+.theme-white .bg-slate-950 {
+  background-color: var(--gh-bg) !important;
+}
+
+.theme-white .bg-neutral-950\/95,
+.theme-white .bg-neutral-950\/90,
+.theme-white .bg-neutral-950\/85,
+.theme-white .bg-neutral-950\/80,
+.theme-white .bg-neutral-950\/70,
+.theme-white .bg-neutral-950\/60,
+.theme-white .bg-neutral-950\/50,
+.theme-white .bg-neutral-950\/35,
+.theme-white .bg-neutral-950\/20,
+.theme-white .bg-neutral-950\/15 {
+  background-color: rgba(255, 255, 255, 0.96) !important;
+}
+
+.theme-white .bg-neutral-900,
+.theme-white .bg-neutral-900\/95,
+.theme-white .bg-neutral-900\/90,
+.theme-white .bg-neutral-900\/80,
+.theme-white .bg-neutral-900\/70,
+.theme-white .bg-neutral-900\/60,
+.theme-white .bg-neutral-900\/50,
+.theme-white .bg-neutral-900\/40,
+.theme-white .bg-neutral-900\/35,
+.theme-white .bg-neutral-900\/30,
+.theme-white .bg-neutral-850,
+.theme-white .bg-neutral-850\/60,
+.theme-white .bg-slate-900 {
+  background-color: var(--gh-bg-secondary) !important;
+}
+
+.theme-white .bg-neutral-800,
+.theme-white .bg-neutral-800\/95,
+.theme-white .bg-neutral-800\/80,
+.theme-white .bg-neutral-800\/50,
+.theme-white .bg-neutral-750,
+.theme-white .bg-neutral-700,
+.theme-white .bg-neutral-500,
+.theme-white .bg-neutral-300\/15,
+.theme-white .bg-neutral-200\/15,
+.theme-white .bg-slate-800,
+.theme-white .bg-slate-500\/25,
+.theme-white .bg-slate-400\/15 {
+  background-color: var(--gh-surface) !important;
+}
+
+.theme-white .bg-neutral-400,
+.theme-white .bg-neutral-400\/60,
+.theme-white .bg-slate-400 {
+  background-color: var(--gh-border) !important;
+}
+
+.theme-white .bg-white\/5,
+.theme-white .bg-white\/10 {
+  background-color: var(--gh-surface) !important;
+}
+
+.theme-white .bg-radial {
+  background: radial-gradient(circle at 50% 0%, #f1f5f9 0%, #ffffff 80%) !important;
+}
+
+/* --- 2. Soft Status & Tinted Surfaces --- */
+/* Emerald soft */
+.theme-white .bg-emerald-950,
+.theme-white .bg-emerald-950\/90,
+.theme-white .bg-emerald-950\/80,
+.theme-white .bg-emerald-950\/75,
+.theme-white .bg-emerald-950\/70,
+.theme-white .bg-emerald-950\/60,
+.theme-white .bg-emerald-950\/50,
+.theme-white .bg-emerald-950\/40,
+.theme-white .bg-emerald-950\/35,
+.theme-white .bg-emerald-950\/30,
+.theme-white .bg-emerald-950\/25,
+.theme-white .bg-emerald-950\/20,
+.theme-white .bg-emerald-950\/15,
+.theme-white .bg-emerald-950\/10,
+.theme-white .bg-emerald-500\/5,
+.theme-white .bg-emerald-500\/10,
+.theme-white .bg-emerald-500\/15 {
+  background-color: var(--gh-emerald-soft) !important;
+}
+
+.theme-white .bg-emerald-900\/60,
+.theme-white .bg-emerald-900\/80,
+.theme-white .bg-emerald-500\/20,
+.theme-white .bg-emerald-500\/25,
+.theme-white .bg-emerald-500\/30,
+.theme-white .bg-emerald-500\/35 {
+  background-color: var(--gh-emerald-light) !important;
+}
+
+/* Danger / Rose / Red soft */
+.theme-white .bg-rose-950,
+.theme-white .bg-rose-950\/80,
+.theme-white .bg-rose-950\/70,
+.theme-white .bg-rose-950\/60,
+.theme-white .bg-rose-950\/50,
+.theme-white .bg-rose-950\/40,
+.theme-white .bg-rose-950\/35,
+.theme-white .bg-rose-950\/30,
+.theme-white .bg-rose-950\/25,
+.theme-white .bg-rose-950\/20,
+.theme-white .bg-rose-950\/15,
+.theme-white .bg-rose-900\/40,
+.theme-white .bg-red-950\/50,
+.theme-white .bg-red-950\/40,
+.theme-white .bg-red-900\/60,
+.theme-white .bg-rose-500\/10,
+.theme-white .bg-rose-500\/15 {
+  background-color: var(--gh-danger-soft) !important;
+}
+
+.theme-white .bg-rose-500\/20,
+.theme-white .bg-rose-500\/25,
+.theme-white .bg-rose-500\/40,
+.theme-white .bg-rose-600\/20,
+.theme-white .bg-rose-600\/30,
+.theme-white .bg-red-500\/20,
+.theme-white .bg-red-600\/20 {
+  background-color: var(--gh-danger-light) !important;
+}
+
+/* Warning / Amber / Yellow / Orange soft */
+.theme-white .bg-amber-950,
+.theme-white .bg-amber-950\/60,
+.theme-white .bg-amber-950\/50,
+.theme-white .bg-amber-950\/40,
+.theme-white .bg-amber-950\/35,
+.theme-white .bg-amber-950\/30,
+.theme-white .bg-amber-950\/25,
+.theme-white .bg-amber-500\/10,
+.theme-white .bg-amber-500\/15,
+.theme-white .bg-amber-400\/15,
+.theme-white .bg-yellow-500\/10,
+.theme-white .bg-yellow-500\/15,
+.theme-white .bg-yellow-400\/15,
+.theme-white .bg-orange-500\/15 {
+  background-color: var(--gh-warning-soft) !important;
+}
+
+.theme-white .bg-amber-500\/20,
+.theme-white .bg-amber-500\/25,
+.theme-white .bg-amber-500\/30,
+.theme-white .bg-amber-400\/20,
+.theme-white .bg-amber-400\/25,
+.theme-white .bg-amber-400\/35,
+.theme-white .bg-yellow-500\/20 {
+  background-color: var(--gh-warning-light) !important;
+}
+
+/* Info / Sky / Cyan / Purple / Pink soft */
+.theme-white .bg-sky-500\/15,
+.theme-white .bg-sky-500\/20,
+.theme-white .bg-cyan-500\/15 {
+  background-color: var(--gh-info-light) !important;
+}
+
+.theme-white .bg-purple-500\/20 {
+  background-color: #f3e8ff !important;
+}
+
+.theme-white .bg-pink-500\/15 {
+  background-color: #fce7f3 !important;
+}
+
+/* --- 3. Gradients (Tailwind v4 stop vars + explicit fallback) --- */
+.theme-white .from-emerald-950,
+.theme-white .from-emerald-950\/70,
+.theme-white .from-emerald-950\/40,
+.theme-white .from-emerald-950\/35,
+.theme-white .from-emerald-500\/15 {
+  --tw-gradient-from: #ecfdf5 !important;
+  --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-via, #f8fafc), var(--tw-gradient-to, #ffffff) !important;
+  background-image: linear-gradient(135deg, #ecfdf5 0%, #f8fafc 52%, #ffffff 100%) !important;
+}
+
+.theme-white .bg-gradient-to-r.from-emerald-950,
+.theme-white .bg-gradient-to-r.from-emerald-950\/70,
+.theme-white .bg-gradient-to-r.from-emerald-950\/40,
+.theme-white .bg-gradient-to-r.from-emerald-950\/35 {
+  background-image: linear-gradient(to right, #ecfdf5 0%, #f8fafc 55%, #ffffff 100%) !important;
+}
+
+.theme-white .from-neutral-950\/60 {
+  --tw-gradient-from: rgba(248, 250, 252, 0.65) !important;
+  --tw-gradient-stops: var(--tw-gradient-from), transparent, rgba(15, 23, 42, 0.18) !important;
+  background-image: linear-gradient(to top, rgba(248, 250, 252, 0.65) 0%, transparent 55%, rgba(15, 23, 42, 0.18) 100%) !important;
+}
+
+.theme-white .from-neutral-900\/60 {
+  --tw-gradient-from: #f8fafc !important;
+  --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-via, #f1f5f9), var(--tw-gradient-to, #ffffff) !important;
+}
+
+.theme-white .via-neutral-950,
+.theme-white .via-neutral-900,
+.theme-white .via-neutral-900\/95 {
+  --tw-gradient-via: #f8fafc !important;
+}
+
+.theme-white .via-emerald-900\/30 {
+  --tw-gradient-via: #d1fae5 !important;
+}
+
+.theme-white .to-neutral-900,
+.theme-white .to-neutral-950 {
+  --tw-gradient-to: #ffffff !important;
+}
+
+.theme-white .to-emerald-900\/70 {
+  --tw-gradient-to: #d1fae5 !important;
+}
+
+.theme-white .from-red-950\/95 {
+  --tw-gradient-from: #fef2f2 !important;
+  --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-via, #fef2f2), var(--tw-gradient-to, #fee2e2) !important;
+  background-image: linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%) !important;
+}
+
+.theme-white .to-red-950\/95 {
+  --tw-gradient-to: #fee2e2 !important;
+}
+
+.theme-white .from-red-600.to-amber-600,
+.theme-white .from-red-600.to-amber-600 * {
+  color: #ffffff !important;
+}
+
+/* --- 4. Borders & Dividers --- */
+.theme-white .border-neutral-900,
+.theme-white .border-neutral-850,
+.theme-white .border-neutral-800,
+.theme-white .border-neutral-800\/90,
+.theme-white .border-neutral-800\/80,
+.theme-white .border-neutral-750,
+.theme-white .border-neutral-700,
+.theme-white .border-neutral-600,
+.theme-white .border-neutral-500\/50,
+.theme-white .border-white\/10,
+.theme-white .border-white\/15,
+.theme-white .border-white\/20 {
+  border-color: var(--gh-border) !important;
+}
+
+.theme-white .divide-neutral-800 > :not(:last-child),
+.theme-white .divide-neutral-800\/80 > :not(:last-child),
+.theme-white .divide-neutral-800\/70 > :not(:last-child),
+.theme-white .divide-neutral-700 > :not(:last-child) {
+  border-color: var(--gh-border) !important;
+}
+
+.theme-white .border-emerald-900,
+.theme-white .border-emerald-900\/60,
+.theme-white .border-emerald-800,
+.theme-white .border-emerald-800\/80,
+.theme-white .border-emerald-700\/60,
+.theme-white .border-emerald-500\/25,
+.theme-white .border-emerald-500\/30,
+.theme-white .border-emerald-500\/35,
+.theme-white .border-emerald-500\/40,
+.theme-white .border-emerald-500\/45 {
+  border-color: var(--gh-emerald-border) !important;
+}
+
+.theme-white .border-emerald-500,
+.theme-white .border-emerald-500\/50,
+.theme-white .border-emerald-500\/60,
+.theme-white .border-emerald-400,
+.theme-white .border-emerald-400\/70 {
+  border-color: var(--gh-emerald) !important;
+}
+
+.theme-white .border-rose-900\/40,
+.theme-white .border-rose-800,
+.theme-white .border-rose-800\/80,
+.theme-white .border-rose-800\/70,
+.theme-white .border-rose-800\/60,
+.theme-white .border-rose-800\/50,
+.theme-white .border-rose-700,
+.theme-white .border-rose-700\/60,
+.theme-white .border-rose-500\/30,
+.theme-white .border-rose-500\/35,
+.theme-white .border-rose-500\/40,
+.theme-white .border-rose-500\/50,
+.theme-white .border-rose-500\/60,
+.theme-white .border-red-500\/40,
+.theme-white .border-red-400\/60 {
+  border-color: var(--gh-danger-border) !important;
+}
+
+.theme-white .border-rose-500,
+.theme-white .border-red-500 {
+  border-color: var(--gh-danger) !important;
+}
+
+.theme-white .border-amber-500\/20,
+.theme-white .border-amber-500\/30,
+.theme-white .border-amber-500\/35,
+.theme-white .border-amber-500\/40,
+.theme-white .border-amber-500\/45,
+.theme-white .border-amber-500\/50,
+.theme-white .border-amber-400\/40,
+.theme-white .border-amber-400\/50,
+.theme-white .border-yellow-500\/30,
+.theme-white .border-yellow-500\/40,
+.theme-white .border-yellow-500\/50,
+.theme-white .border-yellow-400\/40,
+.theme-white .border-amber-300 {
+  border-color: var(--gh-warning-border) !important;
+}
+
+.theme-white .border-amber-500,
+.theme-white .border-yellow-500 {
+  border-color: var(--gh-warning) !important;
+}
+
+.theme-white .border-sky-500\/40 {
+  border-color: var(--gh-info-border) !important;
+}
+
+/* --- 5. High-Contrast Typography --- */
+.theme-white .text-white,
+.theme-white .text-white\/90,
+.theme-white .text-white\/80,
+.theme-white .text-neutral-100,
+.theme-white .text-neutral-200 {
+  color: var(--gh-text-primary) !important;
+}
+
+.theme-white .text-neutral-300 {
+  color: #334155 !important;
+}
+
+.theme-white .text-neutral-400,
+.theme-white .text-neutral-500,
+.theme-white .text-neutral-600,
+.theme-white .text-neutral-700 {
+  color: var(--gh-text-secondary) !important;
+}
+
+.theme-white .text-emerald-200,
+.theme-white .text-emerald-200\/90,
+.theme-white .text-emerald-200\/80,
+.theme-white .text-emerald-300,
+.theme-white .text-emerald-300\/90,
+.theme-white .text-emerald-400,
+.theme-white .text-emerald-400\/90,
+.theme-white .text-emerald-400\/80,
+.theme-white .text-emerald-500,
+.theme-white .text-emerald-600,
+.theme-white .text-emerald-700,
+.theme-white .text-emerald-800,
+.theme-white .text-emerald-950 {
+  color: var(--gh-emerald-dark) !important;
+}
+
+.theme-white .text-emerald-300\/45,
+.theme-white .text-emerald-300\/40,
+.theme-white .text-emerald-500\/50,
+.theme-white .text-emerald-500\/70 {
+  color: rgba(4, 120, 87, 0.72) !important;
+}
+
+.theme-white .text-rose-100,
+.theme-white .text-rose-200,
+.theme-white .text-rose-200\/80,
+.theme-white .text-rose-300,
+.theme-white .text-rose-400,
+.theme-white .text-rose-500,
+.theme-white .text-rose-600,
+.theme-white .text-red-200,
+.theme-white .text-red-300,
+.theme-white .text-red-400,
+.theme-white .text-red-500 {
+  color: var(--gh-danger) !important;
+}
+
+.theme-white .text-amber-200,
+.theme-white .text-amber-200\/80,
+.theme-white .text-amber-300,
+.theme-white .text-amber-300\/90,
+.theme-white .text-amber-300\/80,
+.theme-white .text-amber-400,
+.theme-white .text-amber-600,
+.theme-white .text-amber-700,
+.theme-white .text-amber-800,
+.theme-white .text-amber-900,
+.theme-white .text-yellow-200,
+.theme-white .text-yellow-300,
+.theme-white .text-yellow-400,
+.theme-white .text-orange-300 {
+  color: var(--gh-warning-dark) !important;
+}
+
+.theme-white .text-sky-300,
+.theme-white .text-sky-400,
+.theme-white .text-cyan-400 {
+  color: var(--gh-info) !important;
+}
+
+.theme-white .text-purple-200,
+.theme-white .text-purple-400 {
+  color: #6d28d9 !important;
+}
+
+.theme-white .text-pink-400 {
+  color: #be185d !important;
+}
+
+/* --- 6. Solid Action Buttons, Active Tabs & Status Badges (WHITE TEXT) --- */
+/* Primary & Active Emerald: #059669 (hover #047857) + #FFFFFF text */
+.theme-white .bg-emerald-400,
+.theme-white .bg-emerald-500,
+.theme-white .bg-emerald-600,
+.theme-white .bg-emerald-700 {
+  background-color: var(--gh-emerald) !important;
+  border-color: var(--gh-emerald) !important;
+  color: #ffffff !important;
+}
+
+.theme-white .bg-emerald-600,
+.theme-white .bg-emerald-700 {
+  background-color: var(--gh-emerald-dark) !important;
+  border-color: var(--gh-emerald-dark) !important;
+}
+
+.theme-white .bg-emerald-400 > span,
+.theme-white .bg-emerald-400 > svg,
+.theme-white .bg-emerald-400 .text-neutral-950,
+.theme-white .bg-emerald-400 .text-white,
+.theme-white .bg-emerald-500 > span,
+.theme-white .bg-emerald-500 > svg,
+.theme-white .bg-emerald-500 .text-neutral-950,
+.theme-white .bg-emerald-500 .text-white,
+.theme-white .bg-emerald-600 > span,
+.theme-white .bg-emerald-600 > svg,
+.theme-white .bg-emerald-600 .text-neutral-950,
+.theme-white .bg-emerald-600 .text-white,
+.theme-white .bg-emerald-700 > span,
+.theme-white .bg-emerald-700 > svg,
+.theme-white .bg-emerald-700 .text-neutral-950,
+.theme-white .bg-emerald-700 .text-white {
+  color: #ffffff !important;
+}
+
+/* Delete / Reject / Danger: #DC2626 (hover #B91C1C) + #FFFFFF text */
+.theme-white .bg-rose-400,
+.theme-white .bg-rose-500,
+.theme-white .bg-rose-600,
+.theme-white .bg-rose-600\/90,
+.theme-white .bg-rose-900,
+.theme-white .bg-rose-900\/80,
+.theme-white .bg-rose-900\/70,
+.theme-white .bg-red-500,
+.theme-white .bg-red-600 {
+  background-color: var(--gh-danger) !important;
+  border-color: var(--gh-danger) !important;
+  color: #ffffff !important;
+}
+
+.theme-white .bg-rose-400 > span,
+.theme-white .bg-rose-400 > svg,
+.theme-white .bg-rose-500 > span,
+.theme-white .bg-rose-500 > svg,
+.theme-white .bg-rose-600 > span,
+.theme-white .bg-rose-600 > svg,
+.theme-white .bg-rose-600\/90 > span,
+.theme-white .bg-rose-600\/90 > svg,
+.theme-white .bg-rose-900 > span,
+.theme-white .bg-rose-900 > svg,
+.theme-white .bg-rose-900\/80 > span,
+.theme-white .bg-rose-900\/80 > svg,
+.theme-white .bg-rose-900\/70 > span,
+.theme-white .bg-rose-900\/70 > svg,
+.theme-white .bg-red-500 > span,
+.theme-white .bg-red-500 > svg,
+.theme-white .bg-red-600 > span,
+.theme-white .bg-red-600 > svg,
+.theme-white .bg-rose-500 .text-neutral-950,
+.theme-white .bg-rose-500 .text-white,
+.theme-white .bg-rose-600 .text-neutral-950,
+.theme-white .bg-rose-600 .text-white,
+.theme-white .bg-red-500 .text-white,
+.theme-white .bg-red-600 .text-neutral-950,
+.theme-white .bg-red-600 .text-white {
+  color: #ffffff !important;
+}
+
+/* Pending / Warning / Amber solid: #D97706 (hover #B45309) + #FFFFFF text */
+.theme-white .bg-amber-300,
+.theme-white .bg-amber-400,
+.theme-white .bg-amber-400\/90,
+.theme-white .bg-amber-500,
+.theme-white .bg-amber-600,
+.theme-white .bg-yellow-300,
+.theme-white .bg-yellow-400,
+.theme-white .bg-yellow-500 {
+  background-color: var(--gh-warning) !important;
+  border-color: var(--gh-warning) !important;
+  color: #ffffff !important;
+}
+
+.theme-white .bg-amber-300 > span,
+.theme-white .bg-amber-300 > svg,
+.theme-white .bg-amber-400 > span,
+.theme-white .bg-amber-400 > svg,
+.theme-white .bg-amber-400\/90 > span,
+.theme-white .bg-amber-400\/90 > svg,
+.theme-white .bg-amber-500 > span,
+.theme-white .bg-amber-500 > svg,
+.theme-white .bg-amber-600 > span,
+.theme-white .bg-amber-600 > svg,
+.theme-white .bg-yellow-300 > span,
+.theme-white .bg-yellow-300 > svg,
+.theme-white .bg-yellow-400 > span,
+.theme-white .bg-yellow-400 > svg,
+.theme-white .bg-yellow-500 > span,
+.theme-white .bg-yellow-500 > svg,
+.theme-white .bg-amber-400 .text-neutral-950,
+.theme-white .bg-amber-400 .text-white,
+.theme-white .bg-amber-400\/90 .text-neutral-950,
+.theme-white .bg-amber-400\/90 .text-white,
+.theme-white .bg-amber-500 .text-neutral-950,
+.theme-white .bg-amber-500 .text-white,
+.theme-white .bg-yellow-400 .text-neutral-950,
+.theme-white .bg-yellow-400 .text-white {
+  color: #ffffff !important;
+}
+
+/* Info / Sky / Purple solid */
+.theme-white .bg-sky-400,
+.theme-white .bg-sky-500 {
+  background-color: var(--gh-info) !important;
+  border-color: var(--gh-info) !important;
+  color: #ffffff !important;
+}
+
+.theme-white .bg-sky-400 > span,
+.theme-white .bg-sky-400 > svg,
+.theme-white .bg-sky-500 > span,
+.theme-white .bg-sky-500 > svg {
+  color: #ffffff !important;
+}
+
+.theme-white .bg-purple-400 {
+  background-color: #7c3aed !important;
+  color: #ffffff !important;
+}
+
+.theme-white .bg-purple-400 > span,
+.theme-white .bg-purple-400 > svg {
+  color: #ffffff !important;
+}
+
+/* --- 7. Safe Hover States (Never invisible text on hover) --- */
+.theme-white .hover\:bg-neutral-900:hover,
+.theme-white .hover\:bg-neutral-900\/95:hover,
+.theme-white .hover\:bg-neutral-900\/90:hover,
+.theme-white .hover\:bg-neutral-900\/70:hover,
+.theme-white .hover\:bg-neutral-900\/60:hover,
+.theme-white .hover\:bg-neutral-900\/50:hover,
+.theme-white .hover\:bg-neutral-900\/40:hover,
+.theme-white .hover\:bg-neutral-900\/30:hover,
+.theme-white .hover\:bg-neutral-850\/60:hover,
+.theme-white .hover\:bg-neutral-800:hover,
+.theme-white .hover\:bg-neutral-800\/80:hover,
+.theme-white .hover\:bg-neutral-750:hover,
+.theme-white .hover\:bg-neutral-700:hover,
+.theme-white .hover\:bg-neutral-500:hover {
+  background-color: var(--gh-surface-hover) !important;
+  color: var(--gh-text-primary) !important;
+}
+
+.theme-white .hover\:text-white:hover {
+  color: var(--gh-text-primary) !important;
+}
+
+.theme-white .hover\:bg-emerald-400:hover,
+.theme-white .hover\:bg-emerald-500:hover,
+.theme-white .hover\:bg-emerald-900\/60:hover,
+.theme-white .hover\:bg-emerald-900\/80:hover {
+  background-color: var(--gh-emerald-dark) !important;
+  border-color: var(--gh-emerald-dark) !important;
+  color: #ffffff !important;
+}
+
+.theme-white .hover\:bg-emerald-400:hover > span,
+.theme-white .hover\:bg-emerald-400:hover > svg,
+.theme-white .hover\:bg-emerald-500:hover > span,
+.theme-white .hover\:bg-emerald-500:hover > svg,
+.theme-white .hover\:bg-emerald-900\/60:hover > span,
+.theme-white .hover\:bg-emerald-900\/60:hover > svg,
+.theme-white .hover\:bg-emerald-900\/80:hover > span,
+.theme-white .hover\:bg-emerald-900\/80:hover > svg {
+  color: #ffffff !important;
+}
+
+.theme-white .hover\:bg-emerald-500\/5:hover,
+.theme-white .hover\:bg-emerald-500\/10:hover,
+.theme-white .hover\:bg-emerald-500\/20:hover,
+.theme-white .hover\:bg-emerald-500\/25:hover,
+.theme-white .hover\:bg-emerald-500\/30:hover,
+.theme-white .hover\:bg-emerald-950\/30:hover {
+  background-color: var(--gh-emerald-light) !important;
+  color: var(--gh-emerald-dark) !important;
+}
+
+.theme-white .hover\:bg-rose-400:hover,
+.theme-white .hover\:bg-rose-500:hover,
+.theme-white .hover\:bg-rose-600:hover,
+.theme-white .hover\:bg-rose-900:hover,
+.theme-white .hover\:bg-rose-900\/70:hover,
+.theme-white .hover\:bg-rose-900\/80:hover,
+.theme-white .hover\:bg-red-500:hover,
+.theme-white .hover\:bg-red-900\/60:hover {
+  background-color: var(--gh-danger-dark) !important;
+  border-color: var(--gh-danger-dark) !important;
+  color: #ffffff !important;
+}
+
+.theme-white .hover\:bg-rose-400:hover > span,
+.theme-white .hover\:bg-rose-400:hover > svg,
+.theme-white .hover\:bg-rose-500:hover > span,
+.theme-white .hover\:bg-rose-500:hover > svg,
+.theme-white .hover\:bg-rose-600:hover > span,
+.theme-white .hover\:bg-rose-600:hover > svg,
+.theme-white .hover\:bg-rose-900:hover > span,
+.theme-white .hover\:bg-rose-900:hover > svg,
+.theme-white .hover\:bg-rose-900\/70:hover > span,
+.theme-white .hover\:bg-rose-900\/70:hover > svg,
+.theme-white .hover\:bg-rose-900\/80:hover > span,
+.theme-white .hover\:bg-rose-900\/80:hover > svg,
+.theme-white .hover\:bg-red-500:hover > span,
+.theme-white .hover\:bg-red-500:hover > svg,
+.theme-white .hover\:bg-red-900\/60:hover > span,
+.theme-white .hover\:bg-red-900\/60:hover > svg {
+  color: #ffffff !important;
+}
+
+.theme-white .hover\:bg-rose-500\/10:hover,
+.theme-white .hover\:bg-rose-500\/20:hover,
+.theme-white .hover\:bg-rose-500\/25:hover,
+.theme-white .hover\:bg-rose-500\/40:hover,
+.theme-white .hover\:bg-rose-600\/30:hover,
+.theme-white .hover\:bg-rose-950:hover,
+.theme-white .hover\:bg-rose-950\/60:hover,
+.theme-white .hover\:bg-rose-950\/70:hover {
+  background-color: var(--gh-danger-light) !important;
+  color: var(--gh-danger-dark) !important;
+}
+
+.theme-white .hover\:bg-amber-300:hover,
+.theme-white .hover\:bg-amber-400:hover,
+.theme-white .hover\:bg-yellow-300:hover,
+.theme-white .hover\:bg-yellow-400:hover {
+  background-color: var(--gh-warning-dark) !important;
+  border-color: var(--gh-warning-dark) !important;
+  color: #ffffff !important;
+}
+
+.theme-white .hover\:bg-amber-300:hover > span,
+.theme-white .hover\:bg-amber-300:hover > svg,
+.theme-white .hover\:bg-amber-400:hover > span,
+.theme-white .hover\:bg-amber-400:hover > svg,
+.theme-white .hover\:bg-yellow-300:hover > span,
+.theme-white .hover\:bg-yellow-300:hover > svg,
+.theme-white .hover\:bg-yellow-400:hover > span,
+.theme-white .hover\:bg-yellow-400:hover > svg {
+  color: #ffffff !important;
+}
+
+.theme-white .hover\:bg-amber-500\/10:hover,
+.theme-white .hover\:bg-amber-500\/25:hover,
+.theme-white .hover\:bg-amber-500\/30:hover,
+.theme-white .hover\:bg-amber-400\/25:hover {
+  background-color: var(--gh-warning-light) !important;
+  color: var(--gh-warning-dark) !important;
+}
+
+.theme-white .hover\:border-emerald-500:hover,
+.theme-white .hover\:border-emerald-400\/70:hover,
+.theme-white .group:hover {
+  border-color: var(--gh-emerald) !important;
+}
+
+/* --- 8. Forms & Inputs --- */
+.theme-white input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
+.theme-white select,
+.theme-white textarea {
+  background-color: var(--gh-bg) !important;
+  color: var(--gh-text-primary) !important;
+  border-color: var(--gh-border) !important;
+}
+
+.theme-white input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):focus,
+.theme-white select:focus,
+.theme-white textarea:focus {
+  border-color: var(--gh-emerald) !important;
+  outline-color: var(--gh-emerald) !important;
+}
+
+.theme-white input::placeholder,
+.theme-white textarea::placeholder {
+  color: var(--gh-placeholder) !important;
+}
+
+.theme-white input[type="checkbox"],
+.theme-white input[type="radio"] {
+  accent-color: var(--gh-emerald);
+}
+
+/* --- 9. Shadows --- */
+.theme-white .shadow-md {
+  box-shadow: var(--gh-shadow-sm) !important;
+}
+
+.theme-white .shadow-lg,
+.theme-white .shadow-xl {
+  box-shadow: var(--gh-shadow-md) !important;
+}
+
+.theme-white .shadow-2xl {
+  box-shadow: var(--gh-shadow-lg) !important;
+}
+
+/* --- 10. Modal Backdrops vs Media Overlay Scrims --- */
+.theme-white .fixed.inset-0.bg-black\/70,
+.theme-white .fixed.inset-0.bg-black\/75,
+.theme-white .fixed.inset-0.bg-black\/80,
+.theme-white .fixed.inset-0.bg-black\/85,
+.theme-white .fixed.inset-0.bg-black\/90,
+.theme-white .fixed.inset-0.bg-black\/95 {
+  background-color: rgba(15, 23, 42, 0.5) !important;
+}
+
+/* Floating labels/controls directly over video or photo stages stay dark with crisp white text */
+.theme-white .bg-black\/70:not(.fixed),
+.theme-white .bg-black\/75:not(.fixed),
+.theme-white .bg-black\/80:not(.fixed),
+.theme-white .bg-black\/85:not(.fixed),
+.theme-white .bg-black\/90:not(.fixed),
+.theme-white .bg-black\/95:not(.fixed) {
+  background-color: rgba(15, 23, 42, 0.82) !important;
+  color: #ffffff !important;
+}
+
+.theme-white .bg-black\/70:not(.fixed) > span,
+.theme-white .bg-black\/70:not(.fixed) > svg,
+.theme-white .bg-black\/75:not(.fixed) > span,
+.theme-white .bg-black\/75:not(.fixed) > svg,
+.theme-white .bg-black\/80:not(.fixed) > span,
+.theme-white .bg-black\/80:not(.fixed) > svg,
+.theme-white .bg-black\/85:not(.fixed) > span,
+.theme-white .bg-black\/85:not(.fixed) > svg,
+.theme-white .bg-black\/90:not(.fixed) > span,
+.theme-white .bg-black\/90:not(.fixed) > svg,
+.theme-white .bg-black\/95:not(.fixed) > span,
+.theme-white .bg-black\/95:not(.fixed) > svg {
+  color: #ffffff !important;
+}
+
+/* Protect white overlay labels inside pure bg-black video/camera/lightbox containers */
+.theme-white .bg-black > .text-white,
+.theme-white .bg-black .text-white {
+  color: #ffffff !important;
+}
+
+/* Image overlay badges with light surface in Light Mode use crisp navy text */
+.theme-white .aspect-4\/3 [class*="bg-neutral-950"],
+.theme-white .aspect-4\/3 [class*="bg-neutral-950"] span,
+.theme-white .aspect-4\/3 [class*="bg-neutral-950"] .font-mono,
+.theme-white .aspect-4\/3 [class*="bg-neutral-950"] svg {
+  color: var(--gh-text-primary) !important;
+}
+
+.theme-white .aspect-4\/3 [class*="bg-neutral-950"] .text-red-500 {
+  color: var(--gh-danger) !important;
+}
+
+.theme-white .aspect-4\/3 [class*="bg-neutral-950"] .text-emerald-400 {
+  color: var(--gh-emerald-dark) !important;
+}
+
+/* Colored/dark overlay badges on image cards always keep pure white text */
+.theme-white .aspect-4\/3 [class*="bg-black"],
+.theme-white .aspect-4\/3 [class*="bg-black"] span,
+.theme-white .aspect-4\/3 [class*="bg-black"] .font-mono,
+.theme-white .aspect-4\/3 [class*="bg-rose"],
+.theme-white .aspect-4\/3 [class*="bg-rose"] span,
+.theme-white .aspect-4\/3 [class*="bg-amber"],
+.theme-white .aspect-4\/3 [class*="bg-amber"] span,
+.theme-white .aspect-4\/3 [class*="bg-emerald-500"],
+.theme-white .aspect-4\/3 [class*="bg-emerald-600"] {
+  color: #ffffff !important;
+}
+
+/* Soft tinted badges inside image cards stay readable dark green/red/amber */
+.theme-white .aspect-4\/3 .bg-emerald-500\/15,
+.theme-white .aspect-4\/3 .bg-emerald-500\/20 {
+  color: var(--gh-emerald-dark) !important;
+}
+
+/* ========================================================
+   Print Sheet Rules (Laporan PDF / Print Portal)
+   ======================================================== */
+#geckohub-print-sheet {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 12mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  body > *:not(#geckohub-print-sheet) {
+    display: none !important;
+  }
+
+  #geckohub-print-sheet {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+    font-size: 11px !important;
+    line-height: 1.45 !important;
+  }
+
+  #geckohub-print-sheet .gh-print-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    border-bottom: 2px solid #059669;
+    padding-bottom: 10px;
+    margin-bottom: 14px;
+  }
+
+  #geckohub-print-sheet .gh-print-brand {
+    font-size: 10px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #059669;
+    margin-bottom: 3px;
+  }
+
+  #geckohub-print-sheet h1 {
+    font-size: 17px;
+    font-weight: 800;
+    margin: 0 0 2px 0;
+    color: #172033;
+  }
+
+  #geckohub-print-sheet .gh-print-subtitle {
+    font-size: 11px;
+    color: #475569;
+    margin: 0;
+  }
+
+  #geckohub-print-sheet .gh-print-date {
+    font-size: 10px;
+    color: #64748b;
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  #geckohub-print-sheet .gh-meta-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 16px;
+    padding: 10px 12px;
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    margin-bottom: 12px;
+    font-size: 11px;
+  }
+
+  #geckohub-print-sheet .gh-meta-label {
+    color: #64748b;
+  }
+
+  #geckohub-print-sheet .gh-summary-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+
+  #geckohub-print-sheet .gh-summary-card {
+    padding: 8px 10px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    background: #f8fafc;
+  }
+
+  #geckohub-print-sheet .gh-summary-label {
+    font-size: 9px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #64748b;
+    font-weight: 700;
+  }
+
+  #geckohub-print-sheet .gh-summary-value {
+    font-size: 14px;
+    font-weight: 800;
+    color: #172033;
+    margin-top: 2px;
+  }
+
+  #geckohub-print-sheet table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 4px;
+  }
+
+  #geckohub-print-sheet th,
+  #geckohub-print-sheet td {
+    border: 1px solid #cbd5e1;
+    padding: 6px 8px;
+    text-align: left;
+    vertical-align: top;
+    font-size: 10px;
+    color: #172033;
+  }
+
+  #geckohub-print-sheet th {
+    background: #f1f5f9;
+    font-weight: 800;
+    color: #172033;
+    text-transform: uppercase;
+    font-size: 9px;
+    letter-spacing: 0.03em;
+    text-align: center;
+    white-space: nowrap;
+  }
+
+  #geckohub-print-sheet tr:nth-child(even) td {
+    background: #f8fafc;
+  }
+
+  #geckohub-print-sheet .gh-empty-cell {
+    text-align: center;
+    padding: 20px;
+    color: #64748b;
+  }
+
+  #geckohub-print-sheet .gh-print-footer {
+    margin-top: 14px;
+    font-size: 9px;
+    color: #64748b;
+    text-align: right;
+  }
+}
+
+/* ========================================================
+   Mobile-First + Desktop Responsive Safeguards
+   Android (<=767px) baseline preserved untouched.
+   Prevents horizontal overflow across all breakpoints
+   without disrupting sticky headers or mobile layout.
+   ======================================================== */
+html,
+body {
+  max-width: 100%;
+  overflow-x: clip;
+}
+

@@ -1,0 +1,6 @@
+{
+  "name": "OmahGecko - Marketplace & Lelang Gecko",
+  "description": "Platform marketplace jual beli dan lelang gecko terlengkap di Indonesia dengan garansi DOA, live bidding, dan kalkulator morf genetika.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
