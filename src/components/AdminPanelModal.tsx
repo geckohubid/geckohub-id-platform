@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import { CommitteeManagementView } from './CommitteeManagementView';
 import { CommitteeDashboardView } from './CommitteeDashboardView';
-import { ScreeningDashboardView } from './ScreeningDashboardView';
+import { GradingScreeningDashboardView } from './GradingScreeningDashboardView';
 import { MonitoringUserView } from './MonitoringUserView';
 import { AdminJastipView } from './AdminJastipView';
 import { AdminSponsorshipView } from './AdminSponsorshipView';
@@ -31,6 +31,8 @@ import { AdminLiveModerationView } from './AdminLiveModerationView';
 import { AdminRekberRatesView } from './AdminRekberRatesView';
 import { AdminJudgingView } from './AdminJudgingView';
 import { AdminProductStatusView } from './AdminProductStatusView';
+import { AdminMaintenanceView } from './AdminMaintenanceView';
+import { AdminSeoView } from './AdminSeoView';
 import { JudgeDashboardView } from './JudgeDashboardView';
 import { BlacklistHistoryModal } from './BlacklistHistoryModal';
 import { GeckoItem, ProductStatusRecord } from '../types/gecko';
@@ -96,9 +98,9 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
   // Navigation menu inside Admin Panel
   const [adminMenu, setAdminMenu] = useState<
-    'users' | 'committee' | 'screening' | 'judging' | 'monitoring' | 'product_status' | 'jastip' | 'sponsorship' | 'rekber_rates' | 'live_recordings' | 'live_moderation'
+    'users' | 'committee' | 'screening' | 'judging' | 'monitoring' | 'product_status' | 'jastip' | 'sponsorship' | 'rekber_rates' | 'live_recordings' | 'live_moderation' | 'maintenance' | 'seo'
   >('users');
-  const [panitiaSubView, setPanitiaSubView] = useState<'admin' | 'screening'>('admin');
+  const [panitiaSubView, setPanitiaSubView] = useState<'admin_ops' | 'screening'>('admin_ops');
 
   // Role-Based Access Control (Admin Utama vs Panitia Kontes vs Juri Kontes)
   const [loginRoleMode, setLoginRoleMode] = useState<'admin' | 'panitia' | 'judge'>('admin');
@@ -117,6 +119,15 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [pinError, setPinError] = useState<string | null>(null);
   const [isVerifyingPin, setIsVerifyingPin] = useState(false);
   const [showPin, setShowPin] = useState(false);
+
+  // Change Admin PIN Modal State
+  const [isChangePinOpen, setIsChangePinOpen] = useState(false);
+  const [currentPinInput, setCurrentPinInput] = useState('');
+  const [newPinInput, setNewPinInput] = useState('');
+  const [confirmPinInput, setConfirmPinInput] = useState('');
+  const [changePinError, setChangePinError] = useState<string | null>(null);
+  const [changePinSuccess, setChangePinSuccess] = useState<string | null>(null);
+  const [isSubmittingPinChange, setIsSubmittingPinChange] = useState(false);
 
   const refreshArchiveSummary = React.useCallback(async () => {
     if (!isOpen || !isUnlocked || authRole !== 'admin' || !adminToken) return;
@@ -187,13 +198,15 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     try {
       const res = await fetch('/api/admin/auth', {
         method: 'POST',
-        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ pin: trimmed })
       });
       const data = await res.json();
 
       if (res.ok && data.success && data.adminToken) {
+        try {
+          sessionStorage.setItem('geckohub_admin_token', data.adminToken);
+        } catch {}
         setAuthRole('admin');
         setCommitteeToken('');
         setCommitteeAccount(null);
@@ -226,7 +239,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     try {
       let res = await fetch('/api/committee/auth', {
         method: 'POST',
-        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username: uname, password: committeePassword })
       });
@@ -236,7 +248,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
         if (restored) {
           res = await fetch('/api/committee/auth', {
             method: 'POST',
-            credentials: 'include',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ username: uname, password: committeePassword })
           });
@@ -277,7 +288,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     try {
       let res = await fetch('/api/judging/judge/auth', {
         method: 'POST',
-        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username: uname, password: judgePassword })
       });
@@ -287,7 +297,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
         if (restored) {
           res = await fetch('/api/judging/judge/auth', {
             method: 'POST',
-            credentials: 'include',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ username: uname, password: judgePassword })
           });
@@ -328,6 +337,13 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   };
 
   const handleLogoutStaffSession = () => {
+    const activeAdminToken = adminToken;
+    if (authRole === 'admin' && activeAdminToken) {
+      void fetch('/api/admin/logout', {
+        method: 'POST',
+        headers: { 'x-admin-token': activeAdminToken }
+      }).catch(() => {});
+    }
     setIsUnlocked(false);
     setAuthRole('admin');
     setAdminToken('');
@@ -339,6 +355,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     setCommitteePassword('');
     setJudgePassword('');
     setPinError(null);
+    setIsChangePinOpen(false);
     try {
       sessionStorage.removeItem('geckohub_admin_token');
     } catch {
@@ -346,6 +363,71 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     }
     onStaffLogout?.();
     onClose();
+  };
+
+  const handleOpenChangePin = () => {
+    setCurrentPinInput('');
+    setNewPinInput('');
+    setConfirmPinInput('');
+    setChangePinError(null);
+    setChangePinSuccess(null);
+    setIsChangePinOpen(true);
+  };
+
+  const handleSubmitChangePin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cur = currentPinInput.trim();
+    const next = newPinInput.trim();
+    const conf = confirmPinInput.trim();
+    if (!cur) {
+      setChangePinError('PIN lama wajib diisi.');
+      return;
+    }
+    if (!/^\d{8}$/.test(next)) {
+      setChangePinError('PIN baru harus tepat 8 digit angka.');
+      return;
+    }
+    if (next !== conf) {
+      setChangePinError('Konfirmasi PIN baru tidak cocok.');
+      return;
+    }
+    setIsSubmittingPinChange(true);
+    setChangePinError(null);
+    setChangePinSuccess(null);
+    try {
+      const res = await fetch('/api/admin/pin', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-token': adminToken
+        },
+        body: JSON.stringify({ currentPin: cur, newPin: next })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setChangePinError(data.error || 'Gagal mengganti PIN Admin.');
+        return;
+      }
+      if (data.adminToken) {
+        setAdminToken(data.adminToken);
+        try {
+          sessionStorage.setItem('geckohub_admin_token', data.adminToken);
+        } catch {}
+        onStaffAuthenticated?.({
+          role: 'admin',
+          token: data.adminToken,
+          actorName: 'Admin Utama'
+        });
+      }
+      setCurrentPinInput('');
+      setNewPinInput('');
+      setConfirmPinInput('');
+      setChangePinSuccess('PIN Admin berhasil diubah dan sesi lama telah dicabut.');
+    } catch {
+      setChangePinError('Gagal terhubung ke server untuk mengubah PIN.');
+    } finally {
+      setIsSubmittingPinChange(false);
+    }
   };
 
   // If locked, render 3-role authentication modal (Admin Utama / Panitia Kontes / Juri Kontes)
@@ -590,75 +672,62 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
   // Isolated Dashboard Panitia (strictly scoped — no access to app settings, user blacklist, or global finance)
   if (authRole === 'panitia') {
-    const isDedicatedScreening = committeeAccount?.roleTitle === 'Grading & Screening';
+    const isGradingRole = committeeAccount?.roleTitle === 'Grading & Screening';
     const hasScreeningPermission =
-      isDedicatedScreening ||
-      (typeof committeeAccount?.canValidateScreening === 'boolean'
-        ? committeeAccount.canValidateScreening
-        : committeeAccount?.roleTitle === 'Ketua Pelaksana');
-    const activePanitiaView = isDedicatedScreening
-      ? 'screening'
-      : hasScreeningPermission
-      ? panitiaSubView
-      : 'admin';
+      typeof committeeAccount?.canScreenAnimals === 'boolean'
+        ? committeeAccount.canScreenAnimals
+        : committeeAccount?.roleTitle === 'Grading & Screening' ||
+          committeeAccount?.roleTitle === 'Ketua Pelaksana';
 
     return (
       <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-6 bg-black/90 overflow-hidden">
-        <div
-          className={`relative w-full max-w-6xl min-[1440px]:max-w-[1360px] rounded-2xl shadow-2xl overflow-hidden my-auto flex flex-col max-h-[92vh] sm:max-h-[90vh] ${
-            activePanitiaView === 'screening'
-              ? 'bg-[#F8FAFC] border border-[#E5E7EB]'
-              : 'bg-neutral-900 border border-neutral-750'
-          }`}
-        >
-          <div
-            className={`relative p-4 sm:p-6 border-b flex items-center justify-between gap-2 shrink-0 ${
-              activePanitiaView === 'screening'
-                ? 'bg-[#FFFFFF] border-[#E5E7EB]'
-                : 'bg-neutral-950 border-neutral-800'
-            }`}
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              <div
-                className={`w-10 h-10 sm:w-12 sm:h-12 rounded-xl flex items-center justify-center shrink-0 border ${
-                  activePanitiaView === 'screening'
-                    ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#059669]'
-                    : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400'
-                }`}
-              >
+        <div className="relative w-full max-w-6xl min-[1440px]:max-w-[1360px] bg-neutral-900 border border-neutral-750 rounded-2xl shadow-2xl overflow-hidden my-auto flex flex-col max-h-[92vh] sm:max-h-[90vh]">
+          <div className="relative p-4 sm:p-6 bg-neutral-950 border-b border-neutral-800 flex items-center justify-between shrink-0 gap-2 flex-wrap">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
                 <ShieldCheck className="w-6 h-6" />
               </div>
-              <div className="min-w-0">
-                <h2
-                  className={`text-base sm:text-xl font-black tracking-tight truncate ${
-                    activePanitiaView === 'screening' ? 'text-[#1F2937]' : 'text-white'
-                  }`}
-                >
-                  {activePanitiaView === 'screening'
-                    ? 'Dashboard Panitia Grading & Screening'
-                    : 'Dashboard Panitia Kontes'}
+              <div>
+                <h2 className="text-base sm:text-xl font-black text-white tracking-tight">
+                  {isGradingRole ? 'Dashboard Panitia Grading & Screening' : 'Dashboard Panitia Kontes'}
                 </h2>
-                <p
-                  className={`text-[11px] truncate ${
-                    activePanitiaView === 'screening' ? 'text-[#6B7280]' : 'text-neutral-400'
-                  }`}
-                >
-                  {committeeAccount
-                    ? `${committeeAccount.name} · ${committeeAccount.roleTitle}`
-                    : 'Petugas Event Terdaftar'}
+                <p className="text-[11px] text-neutral-400">
+                  {committeeAccount ? `${committeeAccount.name} · ${committeeAccount.roleTitle}` : 'Petugas Event Terdaftar'}
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              {!isGradingRole && hasScreeningPermission && (
+                <div className="flex items-center gap-1 bg-neutral-900 p-1 rounded-xl border border-neutral-800">
+                  <button
+                    type="button"
+                    onClick={() => setPanitiaSubView('admin_ops')}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                      panitiaSubView === 'admin_ops'
+                        ? 'bg-emerald-600 text-white'
+                        : 'text-neutral-400 hover:text-white'
+                    }`}
+                  >
+                    Administrasi
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPanitiaSubView('screening')}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                      panitiaSubView === 'screening'
+                        ? 'bg-emerald-600 text-white'
+                        : 'text-neutral-400 hover:text-white'
+                    }`}
+                  >
+                    Grading &amp; Screening
+                  </button>
+                </div>
+              )}
               <button
                 type="button"
                 onClick={handleLogoutStaffSession}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
-                  activePanitiaView === 'screening'
-                    ? 'bg-[#FFFFFF] border-[#E5E7EB] hover:border-[#FCA5A5] text-[#4B5563] hover:text-[#DC2626]'
-                    : 'bg-neutral-900 border-neutral-800 hover:border-rose-500/60 text-neutral-300 hover:text-rose-300'
-                }`}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-neutral-900 border border-neutral-800 hover:border-rose-500/60 text-neutral-300 hover:text-rose-300 text-xs font-semibold cursor-pointer transition-colors"
                 title="Keluar Sesi Panitia"
               >
                 <LogOut className="w-3.5 h-3.5 text-rose-400" />
@@ -667,47 +736,27 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
               <button
                 onClick={handleClose}
                 aria-label="Tutup Panel"
-                className={`p-2 rounded-xl border cursor-pointer ${
-                  activePanitiaView === 'screening'
-                    ? 'bg-[#F8FAFC] hover:bg-[#E5E7EB] text-[#4B5563] border-[#E5E7EB]'
-                    : 'bg-neutral-850 hover:bg-neutral-800 text-neutral-400 hover:text-white border-neutral-750'
-                }`}
+                className="p-2 rounded-xl bg-neutral-850 hover:bg-neutral-800 text-neutral-400 hover:text-white border border-neutral-750 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
           </div>
 
-          {!isDedicatedScreening && hasScreeningPermission && (
-            <div className="px-4 sm:px-6 py-2 bg-neutral-950/90 border-b border-neutral-800 flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => setPanitiaSubView('admin')}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border cursor-pointer ${
-                  activePanitiaView === 'admin'
-                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                    : 'bg-neutral-900 text-neutral-400 border-neutral-800 hover:text-white'
-                }`}
-              >
-                Administrasi Kontes
-              </button>
-              <button
-                type="button"
-                onClick={() => setPanitiaSubView('screening')}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border cursor-pointer ${
-                  activePanitiaView === 'screening'
-                    ? 'bg-[#059669] text-[#FFFFFF] border-[#059669]'
-                    : 'bg-neutral-900 text-neutral-400 border-neutral-800 hover:text-emerald-300'
-                }`}
-              >
-                Grading &amp; Screening
-              </button>
-            </div>
-          )}
-
-          <div className="flex-1 overflow-y-auto overscroll-contain p-3 sm:p-6">
-            {activePanitiaView === 'screening' ? (
-              <ScreeningDashboardView role="panitia" committeeToken={committeeToken} />
+          <div className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6">
+            {isGradingRole ? (
+              hasScreeningPermission ? (
+                <GradingScreeningDashboardView role="panitia" committeeToken={committeeToken} />
+              ) : (
+                <div className="p-6 rounded-2xl bg-rose-950/40 border border-rose-500/40 text-center space-y-2">
+                  <h3 className="text-sm font-bold text-rose-300">Akses Screening Ditolak</h3>
+                  <p className="text-xs text-neutral-300">
+                    Akun panitia Anda belum memiliki hak akses <strong>Izin Validasi Screening Hewan</strong>. Hubungi Admin Utama untuk mengaktifkan izin ini.
+                  </p>
+                </div>
+              )
+            ) : panitiaSubView === 'screening' && hasScreeningPermission ? (
+              <GradingScreeningDashboardView role="panitia" committeeToken={committeeToken} />
             ) : (
               <CommitteeDashboardView role="panitia" committeeToken={committeeToken} />
             )}
@@ -921,6 +970,15 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleOpenChangePin}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-neutral-900 border border-neutral-800 hover:border-amber-500/60 text-neutral-300 hover:text-amber-300 text-xs font-semibold cursor-pointer transition-colors"
+              title="Ganti PIN Admin Utama"
+            >
+              <Lock className="w-3.5 h-3.5 text-amber-400" />
+              <span className="hidden sm:inline">Ganti PIN</span>
+            </button>
 
             <button
               type="button"
@@ -1075,6 +1133,30 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             }`}
           >
             <span>Manajemen Juri</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setAdminMenu('maintenance')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-2 whitespace-nowrap transition-all cursor-pointer border ${
+              adminMenu === 'maintenance'
+                ? 'bg-amber-500/15 text-amber-300 border-amber-500/40 shadow-sm'
+                : 'bg-neutral-900/60 text-neutral-400 border-neutral-800 hover:text-amber-300 hover:border-amber-500/30'
+            }`}
+          >
+            <span>Maintenance &amp; Backup</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setAdminMenu('seo')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-2 whitespace-nowrap transition-all cursor-pointer border ${
+              adminMenu === 'seo'
+                ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40 shadow-sm'
+                : 'bg-neutral-900/60 text-neutral-400 border-neutral-800 hover:text-emerald-300 hover:border-emerald-500/30'
+            }`}
+          >
+            <span>Pengaturan SEO</span>
           </button>
         </div>
 
@@ -1316,10 +1398,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             <div className="p-4 sm:p-6">
               <CommitteeManagementView adminToken={adminToken} />
             </div>
-          ) : adminMenu === 'screening' ? (
-            <div className="p-3 sm:p-6">
-              <ScreeningDashboardView role="admin" adminToken={adminToken} />
-            </div>
           ) : adminMenu === 'jastip' ? (
             <div className="p-4 sm:p-6">
               <AdminJastipView adminToken={adminToken} />
@@ -1340,6 +1418,10 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             <div className="p-4 sm:p-6">
               <AdminRekberRatesView adminToken={adminToken} />
             </div>
+          ) : adminMenu === 'screening' ? (
+            <div className="p-4 sm:p-6">
+              <GradingScreeningDashboardView role="admin" adminToken={adminToken} />
+            </div>
           ) : adminMenu === 'judging' ? (
             <div className="p-4 sm:p-6">
               <AdminJudgingView adminToken={adminToken} />
@@ -1351,6 +1433,14 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                 geckos={geckos}
                 onStatusesSynced={onProductStatusesSynced}
               />
+            </div>
+          ) : adminMenu === 'maintenance' ? (
+            <div className="p-4 sm:p-6">
+              <AdminMaintenanceView adminToken={adminToken} />
+            </div>
+          ) : adminMenu === 'seo' ? (
+            <div className="p-4 sm:p-6">
+              <AdminSeoView adminToken={adminToken} />
             </div>
           ) : (
             <div className="p-4 sm:p-6">
@@ -1498,6 +1588,101 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                 <span>{isSubmittingBlacklistAction ? 'Menyimpan...' : 'Simpan'}</span>
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Change Admin PIN Modal */}
+      {isChangePinOpen && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+          <div className="w-full max-w-sm bg-neutral-900 border border-neutral-750 rounded-2xl shadow-2xl p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400">
+                  <Lock className="w-4 h-4" />
+                </div>
+                <div>
+                  <h4 className="text-sm font-black text-white">Ganti PIN Admin Utama</h4>
+                  <p className="text-[11px] text-neutral-400">Wajib 8 digit angka. Sesi lama akan dicabut.</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsChangePinOpen(false)}
+                className="p-1.5 rounded-lg text-neutral-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitChangePin} className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-neutral-300 mb-1">PIN Lama *</label>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={8}
+                  required
+                  value={currentPinInput}
+                  onChange={(e) => setCurrentPinInput(e.target.value.replace(/\D/g, ''))}
+                  placeholder="8 digit PIN lama"
+                  className="w-full px-3.5 py-2.5 bg-neutral-950 border border-neutral-700 rounded-xl text-sm font-mono text-white focus:outline-none focus:border-amber-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-neutral-300 mb-1">PIN Baru (8 digit) *</label>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={8}
+                  required
+                  value={newPinInput}
+                  onChange={(e) => setNewPinInput(e.target.value.replace(/\D/g, ''))}
+                  placeholder="8 digit angka baru"
+                  className="w-full px-3.5 py-2.5 bg-neutral-950 border border-neutral-700 rounded-xl text-sm font-mono text-white focus:outline-none focus:border-amber-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-neutral-300 mb-1">Konfirmasi PIN Baru *</label>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={8}
+                  required
+                  value={confirmPinInput}
+                  onChange={(e) => setConfirmPinInput(e.target.value.replace(/\D/g, ''))}
+                  placeholder="Ulangi 8 digit PIN baru"
+                  className="w-full px-3.5 py-2.5 bg-neutral-950 border border-neutral-700 rounded-xl text-sm font-mono text-white focus:outline-none focus:border-amber-500"
+                />
+              </div>
+
+              {changePinError && (
+                <p className="text-xs text-rose-400 font-medium flex items-center gap-1">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  <span>{changePinError}</span>
+                </p>
+              )}
+              {changePinSuccess && (
+                <p className="text-xs text-emerald-400 font-medium">{changePinSuccess}</p>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setIsChangePinOpen(false)}
+                  className="px-4 py-2 bg-neutral-800 hover:bg-neutral-700 text-neutral-300 font-semibold text-xs rounded-xl cursor-pointer"
+                >
+                  Tutup
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmittingPinChange}
+                  className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-neutral-950 font-extrabold text-xs rounded-xl cursor-pointer disabled:opacity-50"
+                >
+                  {isSubmittingPinChange ? 'Menyimpan...' : 'Simpan PIN'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

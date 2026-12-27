@@ -276,12 +276,15 @@ let activeRestorePromise: Promise<{
   quota?: SponsorshipQuotaSummary;
 }> | null = null;
 
-export async function restoreMissingSponsorshipsToServer(): Promise<{
+export async function restoreMissingSponsorshipsToServer(adminToken?: string): Promise<{
   ok: boolean;
   restoredCount: number;
   sponsors: SponsorFarm[];
   quota?: SponsorshipQuotaSummary;
 }> {
+  if (!adminToken) {
+    return { ok: true, restoredCount: 0, sponsors: [] };
+  }
   if (activeRestorePromise) return activeRestorePromise;
 
   activeRestorePromise = (async () => {
@@ -305,7 +308,10 @@ export async function restoreMissingSponsorshipsToServer(): Promise<{
 
       const res = await fetch('/api/sponsorships/restore', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-token': adminToken
+        },
         cache: 'no-store',
         body: JSON.stringify({
           sponsors: payloadSponsors,

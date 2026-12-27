@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { SellerInfo } from '../types/gecko';
-import { ShoppingBag, ShieldCheck, Dna, MessageCircle, MessageSquareQuote, User, Bell, CheckCircle, Clock, X, Gavel } from 'lucide-react';
+import { ShoppingBag, ShieldCheck, Dna, MessageSquareQuote, User, Bell, CheckCircle, Clock, X, Gavel } from 'lucide-react';
 
 export interface AppNotification {
   id: string;
@@ -15,14 +15,12 @@ interface NavbarProps {
   activeTab: 'all' | 'auction' | 'marketplace';
   setActiveTab: (tab: 'all' | 'auction' | 'marketplace') => void;
   onOpenCalculator: () => void;
-  onOpenDOA: () => void;
   onOpenCreateListing?: () => void;
   onOpenRegisterBreeder?: () => void;
   onOpenAdmin?: () => void;
   blacklistedCount?: number;
   onSelectBreeder?: (seller: SellerInfo) => void;
   currentBreeder?: SellerInfo | null;
-  isRestoringSession?: boolean;
   onOpenCart?: () => void;
   cartCount?: number;
   activeAuctionsCount: number;
@@ -38,10 +36,8 @@ export const Navbar: React.FC<NavbarProps> = React.memo(({
   activeTab,
   setActiveTab,
   onOpenCalculator,
-  onOpenDOA,
   onOpenRegisterBreeder,
   currentBreeder,
-  isRestoringSession = false,
   activeAuctionsCount,
   notifications = [],
   onMarkNotificationsRead,
@@ -89,7 +85,7 @@ export const Navbar: React.FC<NavbarProps> = React.memo(({
         
         {/* Left Side: Brand Logo + Tombol Notifikasi, Forum, Buat Akun, dan Daftar Jastiper Kontes */}
         <div className="flex items-center gap-1.5 sm:gap-3 flex-1 lg:flex-initial lg:shrink-0 min-w-0">
-          {/* Logo Baru GeckoHub.id (Tanpa tulisan GeckoHub.Id) */}
+          {/* Logo Baru GeckoHub.id */}
           <a 
             href="/" 
             onClick={(e) => { e.preventDefault(); setActiveTab('all'); }} 
@@ -97,10 +93,10 @@ export const Navbar: React.FC<NavbarProps> = React.memo(({
             title="GeckoHub.id"
           >
             <img
-              src="/assets/aistudio/IMG-20260813-WA0020_2__c26664e7.jpg"
+              src="/assets/logo/geckohub-logo-wide.png"
               alt="GeckoHub.id"
               decoding="async"
-              className="w-9 h-9 sm:w-11 sm:h-11 rounded-full object-contain ring-2 ring-emerald-500/50 shadow-md group-hover:scale-105 transition-transform shrink-0 bg-white"
+              className="h-9 sm:h-11 w-auto max-w-[140px] sm:max-w-[180px] rounded-xl object-contain px-1.5 py-0.5 border border-emerald-500/30 shadow-sm group-hover:scale-[1.03] transition-transform shrink-0 bg-white"
             />
           </a>
 
@@ -176,37 +172,16 @@ export const Navbar: React.FC<NavbarProps> = React.memo(({
               )}
             </div>
 
-            {/* Tombol Forum GeckoHub Community */}
-            {onOpenDiscussionForum && (
-              <button
-                onClick={onOpenDiscussionForum}
-                aria-label="GeckoHub Community"
-                title="Buka GeckoHub Community (Event, Diskusi & Pengumuman)"
-                className="flex lg:hidden items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 transition-all text-xs sm:text-[13px] font-bold cursor-pointer shrink-0 shadow-sm active:scale-95"
-              >
-                <MessageSquareQuote className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span className="hidden sm:inline">GeckoHub Community</span>
-                <span className="sm:hidden text-xs">Forum</span>
-              </button>
-            )}
-
-            {/* 3. Tombol Akun dengan logo akun (User) */}
+            {/* 3. Tombol Buat Akun dengan logo akun (User) */}
             {onOpenRegisterBreeder && (
               <button
                 onClick={onOpenRegisterBreeder}
-                disabled={isRestoringSession}
-                aria-label={currentBreeder ? currentBreeder.farmName : 'Buat Akun'}
-                title={currentBreeder ? `Profil ${currentBreeder.farmName}` : 'Masuk atau Buat Akun'}
-                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border border-emerald-500/80 bg-emerald-950/60 hover:bg-emerald-900/80 text-emerald-300 font-bold text-xs sm:text-[13px] transition-all cursor-pointer shadow-sm active:scale-95 whitespace-nowrap shrink-0 disabled:opacity-60"
+                aria-label="Buat Akun"
+                title="Buat atau Kelola Akun"
+                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border border-emerald-500/80 bg-emerald-950/60 hover:bg-emerald-900/80 text-emerald-300 font-bold text-xs sm:text-[13px] transition-all cursor-pointer shadow-sm active:scale-95 whitespace-nowrap shrink-0"
               >
                 <User className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span className="max-w-[115px] truncate">
-                  {isRestoringSession
-                    ? '...'
-                    : currentBreeder
-                    ? currentBreeder.farmName
-                    : 'Buat Akun'}
-                </span>
+                <span className="max-w-[115px] truncate">{currentBreeder ? currentBreeder.farmName : 'Buat Akun'}</span>
               </button>
             )}
           </div>
@@ -245,16 +220,6 @@ export const Navbar: React.FC<NavbarProps> = React.memo(({
             <ShoppingBag className="w-4 h-4 text-emerald-400 shrink-0" />
             <span>Marketplace</span>
           </button>
-          {onOpenDiscussionForum && (
-            <button
-              onClick={onOpenDiscussionForum}
-              title="Buka Forum GeckoHub Community"
-              className="transition-colors whitespace-nowrap shrink-0 text-neutral-400 hover:text-white flex items-center gap-1.5 cursor-pointer"
-            >
-              <MessageCircle className="w-4 h-4 text-emerald-400 shrink-0" />
-              <span>Forum</span>
-            </button>
-          )}
           <button
             onClick={onOpenCalculator}
             className="transition-colors whitespace-nowrap shrink-0 text-neutral-400 hover:text-white flex items-center gap-1.5 cursor-pointer"
@@ -262,14 +227,6 @@ export const Navbar: React.FC<NavbarProps> = React.memo(({
             <Dna className="w-4 h-4 text-emerald-400 shrink-0" />
             <span className="xl:hidden">Kalkulator</span>
             <span className="hidden xl:inline">Kalkulator Morph</span>
-          </button>
-          <button
-            onClick={onOpenDOA}
-            className="transition-colors whitespace-nowrap shrink-0 text-neutral-400 hover:text-white flex items-center gap-1.5 cursor-pointer"
-          >
-            <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span className="xl:hidden">Garansi D.O.A</span>
-            <span className="hidden xl:inline">Garansi D.O.A 100%</span>
           </button>
           {onOpenAboutUs && (
             <button

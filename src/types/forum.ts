@@ -11,45 +11,24 @@ export type ForumEventStatus = 'approved' | 'pending' | 'rejected';
 
 export type EventPaymentMethod = 'qris' | 'bank';
 
-export type EventBankName = 'BCA' | 'BRI' | 'BNI' | 'Mandiri';
+export type EventBankName = 'BCA' | 'Seabank' | 'BNI' | 'Mandiri';
 
 export type EventPaymentStatus = 'unpaid' | 'pending_verification' | 'paid' | 'rejected';
 
 export type ScreeningStatus =
   | 'pending_screening'
-  | 'passed'
-  | 'needs_revision'
-  | 'failed';
+  | 'passed_screening'
+  | 'needs_photo_fix'
+  | 'failed_screening';
 
-export type ScreeningJudgingStageStatus =
-  | 'waiting'
-  | 'in_progress'
-  | 'scored'
-  | 'pending_validation'
-  | 'ratified';
-
-export interface ScreeningChecklist {
-  photoComplete?: boolean;
-  photoClear?: boolean;
-  identityMatch?: boolean;
-  classMatch?: boolean;
-  weightSexMatch?: boolean;
-  initialConditionOk?: boolean;
-}
-
-export interface ScreeningHistoryEntry {
+export interface ScreeningPhotoHistoryEntry {
   id: string;
-  actorRole: 'admin' | 'panitia' | 'participant';
-  actorId: string;
-  actorName: string;
-  action: 'screening_decision' | 'photo_resubmitted' | 'initial_registration' | 'data_changed';
-  previousStatus?: ScreeningStatus;
-  newStatus?: ScreeningStatus;
+  uploadedAt: string;
+  uploadedBy: string;
+  topPhotoUrl?: string;
+  sidePhotoUrl?: string;
+  frontPhotoUrl?: string;
   note?: string;
-  checklist?: ScreeningChecklist;
-  photoAngle?: 'top' | 'side' | 'front' | 'main';
-  createdAt: string;
-  timestampWib: string;
 }
 
 export interface ForumEventGeckoEntry {
@@ -62,66 +41,18 @@ export interface ForumEventGeckoEntry {
   age?: string;
   eventClass: string;
   photoUrl?: string;
-  photoTopUrl?: string;
-  photoSideUrl?: string;
-  photoFrontUrl?: string;
-  participantNote?: string;
+  topPhotoUrl?: string;
+  sidePhotoUrl?: string;
+  frontPhotoUrl?: string;
+  notes?: string;
   entryCode?: string;
   screeningStatus?: ScreeningStatus;
   screeningNote?: string;
-  screeningChecklist?: ScreeningChecklist;
   screeningUpdatedAt?: string;
   screeningUpdatedBy?: string;
   screeningUpdatedById?: string;
-  screeningRevisionDeadline?: string;
-  screeningHistory?: ScreeningHistoryEntry[];
-}
-
-export interface ScreeningQueueRecord {
-  postId: string;
-  eventTitle: string;
-  eventDate?: string;
-  eventLocation?: string;
-  eventClasses: string[];
-  registrationId: string;
-  registrationNumber?: string;
-  participantUserId: string;
-  participantName: string;
-  farmName?: string;
-  phone?: string;
-  city?: string;
-  registeredAt: string;
-  geckoId: string;
-  entryCode?: string;
-  geckoName: string;
-  species: string;
-  morph: string;
-  sex: string;
-  weight?: string;
-  age?: string;
-  eventClass: string;
-  participantNote?: string;
-  photoUrl?: string;
-  photoTopUrl?: string;
-  photoSideUrl?: string;
-  photoFrontUrl?: string;
-  // Separated Status 1: Payment (Panitia Administrasi)
-  paymentStatus: EventPaymentStatus;
-  paymentVerifiedAt?: string;
-  paymentVerifiedBy?: string;
-  // Separated Status 2: Screening (Panitia Grading)
-  screeningStatus: ScreeningStatus;
-  screeningNote?: string;
-  screeningChecklist?: ScreeningChecklist;
-  screeningUpdatedAt?: string;
-  screeningUpdatedBy?: string;
-  screeningRevisionDeadline?: string;
-  screeningHistory: ScreeningHistoryEntry[];
-  // Separated Status 3: Judging (Juri - read-only for Grading)
-  judgingStatus: ScreeningJudgingStageStatus;
-  judgingLabel: string;
-  ticketCode?: string;
-  checkInStatus?: 'checked_in' | 'checked_out' | 'not_checked_in';
+  screeningDeadline?: string;
+  screeningPhotoHistory?: ScreeningPhotoHistoryEntry[];
 }
 
 export interface ForumEventParticipant {
@@ -280,7 +211,7 @@ export interface CommitteeAccount {
   canCheckIn?: boolean;
   canCheckOut?: boolean;
   canValidateJudging?: boolean;
-  canValidateScreening?: boolean;
+  canScreenAnimals?: boolean;
   assignedEventIds: string[];
   createdAt: string;
   updatedAt: string;
@@ -296,23 +227,22 @@ export type CommitteeAuditAction =
   | 'participant_checkout'
   | 'attendance_correction'
   | 'participant_checkin_undo'
+  | 'screening_passed'
+  | 'screening_needs_fix'
+  | 'screening_failed'
+  | 'screening_pending'
+  | 'screening_photo_reuploaded'
   | 'report_exported'
   | 'committee_created'
   | 'committee_updated'
   | 'committee_status_toggled'
   | 'committee_deleted'
-  | 'screening_passed'
-  | 'screening_revision_requested'
-  | 'screening_failed'
-  | 'screening_reset_pending'
-  | 'screening_photo_resubmitted'
-  | 'screening_data_exported'
   | 'blacklist_action'
   | 'blacklist_appeal_decision';
 
 export interface CommitteeAuditLog {
   id: string;
-  actorRole: 'admin' | 'panitia';
+  actorRole: 'admin' | 'panitia' | 'peserta';
   actorId: string;
   actorName: string;
   action: CommitteeAuditAction;
@@ -321,6 +251,8 @@ export interface CommitteeAuditLog {
   eventTitle?: string;
   registrationNumber?: string;
   ticketCode?: string;
+  geckoId?: string;
+  geckoName?: string;
   targetParticipantName?: string;
   previousStatus?: string;
   newStatus?: string;

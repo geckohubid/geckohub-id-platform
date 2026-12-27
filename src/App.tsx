@@ -36,19 +36,14 @@ import {
   computeSellerDealsCountByUserId,
   resolveUserId
 } from './utils/transactionMonitoring';
-import { formatIndonesianJoinDate } from './utils/formatJoinDate';
 import {
   applyAppLanguage,
   AppLanguage,
   getSavedLanguage
 } from './utils/autoTranslate';
-import { restoreMissingCommitteeAccountsToServer } from './utils/committeeBackup';
-import { restoreMissingJudgeAccountsToServer } from './utils/judgeBackup';
-import { restoreMissingJastipDataToServer } from './utils/jastipBackup';
-import {
-  restoreMissingSponsorshipsToServer,
-  syncSponsorshipBackupFromServer
-} from './utils/sponsorshipBackup';
+import { syncSponsorshipBackupFromServer } from './utils/sponsorshipBackup';
+import { PwaInstallBanner } from './components/PwaInstallBanner';
+import { MobileBottomNav } from './components/MobileBottomNav';
 import { restoreCachedForumEventsToServer } from './utils/forumEventBackup';
 import { syncCurrentBreederPaymentBackup } from './utils/sellerPaymentApi';
 import {
@@ -207,7 +202,6 @@ const GeckoDetailModal = lazyWithRetry(() => import('./components/GeckoDetailMod
 const MorphCalculatorModal = lazyWithRetry(() => import('./components/MorphCalculatorModal').then(m => ({ default: m.MorphCalculatorModal })));
 const CreateListingModal = lazyWithRetry(() => import('./components/CreateListingModal').then(m => ({ default: m.CreateListingModal })));
 const CartAndCheckoutModal = lazyWithRetry(() => import('./components/CartAndCheckoutModal').then(m => ({ default: m.CartAndCheckoutModal })));
-const DOAGuaranteeModal = lazyWithRetry(() => import('./components/DOAGuaranteeModal').then(m => ({ default: m.DOAGuaranteeModal })));
 const BreederProfileModal = lazyWithRetry(() => import('./components/BreederProfileModal').then(m => ({ default: m.BreederProfileModal })));
 const RegisterBreederModal = lazyWithRetry(() => import('./components/RegisterBreederModal').then(m => ({ default: m.RegisterBreederModal })));
 const PolicyModal = lazyWithRetry(() => import('./components/PolicyModal').then(m => ({ default: m.PolicyModal })));
@@ -363,6 +357,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<'all' | 'auction' | 'marketplace'>('all');
   const [auctionSubTab, setAuctionSubTab] = useState<AuctionSubFilter>('newest');
   const [selectedSpecies, setSelectedSpecies] = useState<'all' | GeckoSpecies>('all');
+  const [sortBy, setSortBy] = useState<'newest' | 'price_asc' | 'price_desc'>('newest');
   const [searchQuery, setSearchQuery] = useState('');
   // Root App only ticks every 15s to auto-close ended auctions without re-rendering the entire page every 1s
   const serverNowMs = useServerNow(15000, true);
@@ -372,7 +367,6 @@ export default function App() {
   const [selectedGecko, setSelectedGecko] = useState<GeckoItem | null>(null);
   const [selectedBreeder, setSelectedBreeder] = useState<SellerInfo | null>(null);
   const [isCalculatorOpen, setIsCalculatorOpen] = useState(false);
-  const [isDOAOpen, setIsDOAOpen] = useState(false);
   const [isCreateListingOpen, setIsCreateListingOpen] = useState(false);
   const [isRegisterBreederOpen, setIsRegisterBreederOpen] = useState(false);
   const [isAdminModalOpen, setIsAdminModalOpen] = useState(false);
@@ -485,10 +479,55 @@ export default function App() {
     return b;
   };
 
-  // Registered Breeder profile — restored securely from server-verified HttpOnly session cookie
-  // (Never auto-login to a hardcoded default account or store uniqueCode in localStorage)
-  const [currentBreeder, setCurrentBreeder] = useState<SellerInfo | null>(null);
-  const [isRestoringSession, setIsRestoringSession] = useState<boolean>(true);
+  // Official primary breeder profile (Omah Reptile Malang / Rian Gecko Farm)
+  const DEFAULT_PRIMARY_BREEDER: SellerInfo = {
+    name: 'Rian Gecko Farm',
+    farmName: 'Omah Reptile Malang',
+    location: 'Malang, Jawa Timur',
+    phone: '081234567890',
+    rating: 0,
+    dealsCount: 0,
+    totalSales: 0,
+    joinDate: 'Maret 2022',
+    specialty: 'Pure Black Night & High Melanistic Specialist',
+    bio: 'Breeder berpengalaman 6+ tahun berfokus pada seleksi genetik Black Night kualitas kontes dan indukan prospek.',
+    positiveReviewPercent: 99,
+    verified: true,
+    uniqueCode: 'GH-784291',
+    instagram: '@omahrepgeck',
+    youtube: '@OmahRepgeckOfficial',
+    facebook: 'omahrepgeck.malang'
+  };
+
+  // Registered Breeder profile (Restores saved avatar & cover background across logouts)
+  const [currentBreeder, setCurrentBreeder] = useState<SellerInfo | null>(() => {
+    try {
+      const saved = localStorage.getItem('geckohub_current_breeder');
+      if (saved) {
+        const parsed: SellerInfo = JSON.parse(saved);
+        if (parsed.farmName && parsed.farmName.toLowerCase() !== 'tester') {
+          return restoreSavedBreederMedia(parsed);
+        }
+      }
+    } catch {
+      // fallback
+    }
+    const def = restoreSavedBreederMedia(DEFAULT_PRIMARY_BREEDER);
+    safeLocalStorageSetItem('geckohub_current_breeder', JSON.stringify(def));
+    return def;
+  });
+
+  // Ensure currentBreeder is restored if localStorage had tester dummy account
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('geckohub_current_breeder');
+      if (!saved || saved.toLowerCase().includes('"tester"')) {
+        const def = restoreSavedBreederMedia(DEFAULT_PRIMARY_BREEDER);
+        setCurrentBreeder(def);
+        safeLocalStorageSetItem('geckohub_current_breeder', JSON.stringify(def));
+      }
+    } catch {}
+  }, []);
 
   const HIDDEN_NOTIFICATION_TITLES = new Set([
     'pesan resmi admin komunitas',
@@ -815,6 +854,9 @@ export default function App() {
         return;
       }
       if (data.role === 'admin') {
+        try {
+          sessionStorage.setItem('geckohub_admin_token', session.token);
+        } catch {}
         setStaffSession({
           role: 'admin',
           token: session.token,
@@ -842,12 +884,14 @@ export default function App() {
 
   const handleStaffLogout = useCallback(() => {
     setStaffSession(null);
-    void fetch('/api/staff/logout', {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'X-Requested-With': 'GeckoHub' }
-    }).catch(() => {});
     try {
+      const savedToken = sessionStorage.getItem('geckohub_admin_token');
+      if (savedToken) {
+        void fetch('/api/admin/logout', {
+          method: 'POST',
+          headers: { 'x-admin-token': savedToken }
+        }).catch(() => {});
+      }
       sessionStorage.removeItem('geckohub_admin_token');
     } catch {
       // fallback
@@ -855,104 +899,21 @@ export default function App() {
     showToast('Anda telah keluar dari sesi petugas.');
   }, [showToast]);
 
-  // Restore persistent breeder & staff sessions cleanly on app startup/refresh
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const [breederRes, staffRes] = await Promise.all([
-          fetch('/api/breeder/session', { credentials: 'include' }).catch(() => null),
-          fetch('/api/staff/session', { credentials: 'include' }).catch(() => null)
-        ]);
-
-        let restoredFromServerCookie = false;
-        if (breederRes && breederRes.ok) {
-          const bData = await breederRes.json().catch(() => null);
-          if (!cancelled && bData?.success && bData?.authenticated && bData?.breeder) {
-            setCurrentBreeder(restoreSavedBreederMedia(bData.breeder));
-            restoredFromServerCookie = true;
-          }
-        }
-
-        // One-time cleanup/migration of legacy localStorage entry so no access code stays in localStorage
-        let legacyRaw: string | null = null;
-        try {
-          legacyRaw = localStorage.getItem('geckohub_current_breeder');
-        } catch {}
-
-        if (legacyRaw) {
-          try {
-            localStorage.removeItem('geckohub_current_breeder');
-          } catch {}
-
-          if (!restoredFromServerCookie && !cancelled) {
-            try {
-              const parsed: SellerInfo = JSON.parse(legacyRaw);
-              const legacyCode = String(parsed?.uniqueCode || '').trim().toUpperCase();
-              const legacyFarm = String(parsed?.farmName || '').trim().toLowerCase();
-              const isAutoSeededDefault =
-                legacyCode === 'GH-784291' ||
-                legacyFarm === 'omah reptile malang' ||
-                legacyFarm === 'tester';
-              if (legacyCode && !isAutoSeededDefault) {
-                const migrateRes = await fetch('/api/breeder/auth', {
-                  method: 'POST',
-                  credentials: 'include',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ code: legacyCode })
-                });
-                const migrateData = await migrateRes.json().catch(() => null);
-                if (!cancelled && migrateRes.ok && migrateData?.success && migrateData?.breeder) {
-                  setCurrentBreeder(restoreSavedBreederMedia(migrateData.breeder));
-                }
-              }
-            } catch {
-              // ignore corrupt legacy storage entry
-            }
-          }
-        }
-
-        if (staffRes && staffRes.ok && !cancelled) {
-          const sData = await staffRes.json().catch(() => null);
-          if (sData?.success && sData?.authenticated && sData?.role && sData?.token) {
-            if (sData.role === 'admin') {
-              setStaffSession({
-                role: 'admin',
-                token: sData.token,
-                actorName: sData.actorName || 'Admin Utama'
-              });
-            } else if (sData.role === 'panitia') {
-              setStaffSession({
-                role: 'panitia',
-                token: sData.token,
-                actorName: sData.actorName || 'Panitia',
-                account: sData.account || null
-              });
-            } else if (sData.role === 'judge') {
-              setStaffSession({
-                role: 'judge',
-                token: sData.token,
-                actorName: sData.actorName || 'Juri',
-                account: sData.account || null
-              });
-            }
-          }
-        }
-      } finally {
-        if (!cancelled) {
-          setIsRestoringSession(false);
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
   useEffect(() => {
     return () => {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
+  }, []);
+
+  useEffect(() => {
+    fetch('/api/seo-settings', { cache: 'no-store' })
+      .then((res) => res.json())
+      .then((data) => {
+        if (data?.success && data?.settings?.siteTitle) {
+          document.title = data.settings.siteTitle;
+        }
+      })
+      .catch(() => {});
   }, []);
 
   // Sync reviews to localStorage
@@ -987,6 +948,7 @@ export default function App() {
     if (currentBreeder && currentBreeder.farmName.toLowerCase() === farmKey) {
       const updatedBreeder = { ...currentBreeder, rating: avgRating, positiveReviewPercent: posPercent };
       setCurrentBreeder(updatedBreeder);
+      safeLocalStorageSetItem('geckohub_current_breeder', JSON.stringify(updatedBreeder));
     }
     if (selectedBreeder && selectedBreeder.farmName.toLowerCase() === farmKey) {
       setSelectedBreeder(prev => prev ? { ...prev, rating: avgRating, positiveReviewPercent: posPercent } : prev);
@@ -1025,6 +987,7 @@ export default function App() {
     if (currentBreeder && currentBreeder.farmName.toLowerCase() === farmKey) {
       const updatedBreeder = { ...currentBreeder, rating: avgRating, positiveReviewPercent: posPercent };
       setCurrentBreeder(updatedBreeder);
+      safeLocalStorageSetItem('geckohub_current_breeder', JSON.stringify(updatedBreeder));
     }
     if (selectedBreeder && selectedBreeder.farmName.toLowerCase() === farmKey) {
       setSelectedBreeder(prev => prev ? { ...prev, rating: avgRating, positiveReviewPercent: posPercent } : prev);
@@ -1068,29 +1031,11 @@ export default function App() {
       )
     );
 
-    const prevJoinDate =
-      (isEditingCurrent ? currentBreeder?.joinDate : undefined) ||
-      selectedBreeder?.joinDate ||
-      updatedSeller.joinDate;
-    const prevCreatedAt =
-      (isEditingCurrent ? currentBreeder?.createdAt : undefined) ||
-      selectedBreeder?.createdAt ||
-      updatedSeller.createdAt;
-    const prevAccountCreatedAt =
-      (isEditingCurrent ? currentBreeder?.accountCreatedAt : undefined) ||
-      selectedBreeder?.accountCreatedAt ||
-      updatedSeller.accountCreatedAt;
-    const safeUpdatedSeller: SellerInfo = {
-      ...updatedSeller,
-      joinDate: prevJoinDate,
-      createdAt: prevCreatedAt,
-      accountCreatedAt: prevAccountCreatedAt
-    };
-
     if (isEditingCurrent) {
-      setCurrentBreeder(safeUpdatedSeller);
+      setCurrentBreeder(updatedSeller);
+      safeLocalStorageSetItem('geckohub_current_breeder', JSON.stringify(updatedSeller));
     }
-    setSelectedBreeder(safeUpdatedSeller);
+    setSelectedBreeder(updatedSeller);
 
     // Update matching geckos (match by uniqueCode, current/previous farmName, or name)
     setGeckos(prev => prev.map(g => {
@@ -1107,7 +1052,7 @@ export default function App() {
       if (matchesUpdated) {
         return {
           ...g,
-          seller: { ...g.seller, ...safeUpdatedSeller }
+          seller: { ...g.seller, ...updatedSeller }
         };
       }
       return g;
@@ -1213,6 +1158,7 @@ export default function App() {
       const nextDeals = resolveSellerDeals(prev);
       if (prev.dealsCount === nextDeals) return prev;
       const updated = { ...prev, dealsCount: nextDeals };
+      safeLocalStorageSetItem('geckohub_current_breeder', JSON.stringify(updated));
       return updated;
     });
 
@@ -1262,12 +1208,8 @@ export default function App() {
 
     // Defer non-critical backup restore calls so initial paint & /api/bootstrap finish first
     const deferredRestoreTimer = setTimeout(() => {
-      void restoreMissingCommitteeAccountsToServer();
-      void restoreMissingJudgeAccountsToServer();
-      void restoreMissingJastipDataToServer();
       void restoreCachedForumEventsToServer();
       void (async () => {
-        await restoreMissingSponsorshipsToServer();
         try {
           const spRes = await fetch('/api/sponsorships', { cache: 'no-store' });
           const spData = await spRes.json();
@@ -1311,9 +1253,6 @@ export default function App() {
                 serverUserMap.delete(lu.id);
                 return {
                   ...lu,
-                  joinDate: su.joinDate || lu.joinDate,
-                  createdAt: su.createdAt || lu.createdAt,
-                  accountCreatedAt: su.accountCreatedAt || lu.accountCreatedAt,
                   isBlacklisted: su.isBlacklisted,
                   blacklistReason: su.blacklistReason,
                   blacklistedAt: su.blacklistedAt,
@@ -1551,6 +1490,52 @@ export default function App() {
     setIsCartOpen(true);
   }, [handleAddToCart, showToast]);
 
+  const handleEditGeckoListing = useCallback(
+    (geckoId: string, updates: { name: string; morph: string; price: number; description: string }) => {
+      setGeckos((prev) =>
+        prev.map((item) =>
+          item.id === geckoId
+            ? {
+                ...item,
+                name: updates.name,
+                morph: updates.morph,
+                price: updates.price,
+                description: updates.description
+              }
+            : item
+        )
+      );
+      setCart((prev) =>
+        prev.map((c) =>
+          c.gecko.id === geckoId
+            ? {
+                ...c,
+                gecko: {
+                  ...c.gecko,
+                  name: updates.name,
+                  morph: updates.morph,
+                  price: updates.price,
+                  description: updates.description
+                }
+              }
+            : c
+        )
+      );
+      showToast(`Produk "${updates.name}" berhasil diperbarui.`);
+    },
+    [showToast]
+  );
+
+  const handleDeleteGeckoListing = useCallback(
+    (geckoId: string) => {
+      setGeckos((prev) => prev.filter((item) => item.id !== geckoId));
+      setCart((prev) => prev.filter((c) => c.gecko.id !== geckoId));
+      setSelectedGecko((prev) => (prev?.id === geckoId ? null : prev));
+      showToast('Produk berhasil dihapus dari Marketplace.');
+    },
+    [showToast]
+  );
+
   const handleToggleGeckoSoldStatus = useCallback(async (
     gecko: GeckoItem,
     targetStatus: ProductStatusCode,
@@ -1677,16 +1662,7 @@ export default function App() {
           phone: '0812' + Math.floor(10000000 + Math.random() * 90000000),
           role: 'buyer',
           location: 'Indonesia',
-          joinDate:
-            formatIndonesianJoinDate(now) ||
-            new Date(now).toLocaleDateString('id-ID', {
-              timeZone: 'Asia/Jakarta',
-              day: 'numeric',
-              month: 'long',
-              year: 'numeric'
-            }),
-          createdAt: new Date(now).toISOString(),
-          accountCreatedAt: new Date(now).toISOString(),
+          joinDate: new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }),
           dealsCount: 0,
           listingsCount: 0,
           bidsCount: 1,
@@ -1997,74 +1973,9 @@ export default function App() {
     } catch {}
 
     setCurrentBreeder(breeder);
-    try {
-      localStorage.removeItem('geckohub_current_breeder');
-    } catch {}
-
-    // Register breeder on backend DB and establish persistent HttpOnly session cookie
-    void fetch('/api/breeder/register', {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(breeder)
-    })
-      .then((res) => res.json().catch(() => null))
-      .then((data) => {
-        if (!data?.success || !data?.breeder) return;
-        const authoritativeBreeder: SellerInfo = {
-          ...breeder,
-          joinDate: data.breeder.joinDate || breeder.joinDate,
-          createdAt: data.breeder.createdAt || breeder.createdAt,
-          accountCreatedAt: data.breeder.accountCreatedAt || breeder.accountCreatedAt
-        };
-        setCurrentBreeder((prev) =>
-          prev && prev.uniqueCode === authoritativeBreeder.uniqueCode
-            ? {
-                ...prev,
-                joinDate: authoritativeBreeder.joinDate,
-                createdAt: authoritativeBreeder.createdAt,
-                accountCreatedAt: authoritativeBreeder.accountCreatedAt
-              }
-            : prev
-        );
-        setSelectedBreeder((prev) =>
-          prev && prev.uniqueCode === authoritativeBreeder.uniqueCode
-            ? {
-                ...prev,
-                joinDate: authoritativeBreeder.joinDate,
-                createdAt: authoritativeBreeder.createdAt,
-                accountCreatedAt: authoritativeBreeder.accountCreatedAt
-              }
-            : prev
-        );
-        if (data.user?.id) {
-          setUsers((prev) =>
-            prev.map((u) =>
-              u.uniqueCode && authoritativeBreeder.uniqueCode && u.uniqueCode === authoritativeBreeder.uniqueCode
-                ? {
-                    ...u,
-                    joinDate: data.user.joinDate || u.joinDate,
-                    createdAt: data.user.createdAt || u.createdAt,
-                    accountCreatedAt: data.user.accountCreatedAt || u.accountCreatedAt
-                  }
-                : u
-            )
-          );
-        }
-      })
-      .catch(() => {});
+    safeLocalStorageSetItem('geckohub_current_breeder', JSON.stringify(breeder));
 
     // Register breeder in user accounts directory for Admin monitoring
-    const regCreatedAt = breeder.accountCreatedAt || breeder.createdAt || new Date().toISOString();
-    const regJoinDate =
-      formatIndonesianJoinDate(regCreatedAt) ||
-      formatIndonesianJoinDate(breeder.joinDate) ||
-      new Date(regCreatedAt).toLocaleDateString('id-ID', {
-        timeZone: 'Asia/Jakarta',
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric'
-      });
     setUsers(prev => {
       const idx = prev.findIndex(u =>
         (breeder.uniqueCode && u.uniqueCode === breeder.uniqueCode) ||
@@ -2081,15 +1992,18 @@ export default function App() {
           role: 'Breeder',
           farmName: breeder.farmName,
           location: breeder.location,
-          joinDate: regJoinDate,
-          createdAt: regCreatedAt,
-          accountCreatedAt: regCreatedAt,
+          joinDate: new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }),
           dealsCount: breeder.dealsCount || 0,
           rating: breeder.rating || 0,
           isBlacklisted: false,
           notes: breeder.specialty || 'Breeder terverifikasi resmi GeckoHub.',
           uniqueCode: breeder.uniqueCode
         };
+        fetch('/api/bootstrap', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ users: [newBreederUser], transactions: [] })
+        }).catch(() => {});
         return [newBreederUser, ...prev];
       }
       return prev.map((u, i) =>
@@ -2111,20 +2025,10 @@ export default function App() {
     showToast(`Selamat! Akun breeder "${breeder.farmName}" berhasil didaftarkan. Dashboard Anda siap digunakan.`);
   };
 
-  // Sign out from breeder account & clear persistent server session cookie
+  // Sign out from breeder account
   const handleSignOut = () => {
     setCurrentBreeder(null);
     setStaffSession(null);
-    void fetch('/api/breeder/logout', {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'X-Requested-With': 'GeckoHub' }
-    }).catch(() => {});
-    void fetch('/api/staff/logout', {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'X-Requested-With': 'GeckoHub' }
-    }).catch(() => {});
     try {
       localStorage.removeItem('geckohub_current_breeder');
       sessionStorage.removeItem('geckohub_admin_token');
@@ -2132,58 +2036,78 @@ export default function App() {
       // fallback
     }
     setSelectedBreeder(null);
-    setIsRegisterBreederOpen(true);
     showToast('Anda telah keluar dari akun breeder.');
   };
 
-  // Login using unique secret code via persistent HttpOnly server session cookie
-  const handleLoginWithCode = async (code: string): Promise<boolean> => {
+  // Login back using unique secret code
+  const handleLoginWithCode = (code: string): boolean => {
     const clean = code.trim().toUpperCase();
-    if (!clean) return false;
+    
+    // Check in users list (includes registered breeders)
+    const matchedUser = users.find(u => u.uniqueCode?.toUpperCase() === clean || (u.farmName && u.farmName.toUpperCase() === clean));
+    if (matchedUser) {
+      const baseRestored: SellerInfo = {
+        name: matchedUser.name,
+        farmName: matchedUser.farmName || matchedUser.name,
+        phone: matchedUser.phone,
+        location: matchedUser.location,
+        rating: matchedUser.rating || 0,
+        dealsCount: matchedUser.dealsCount || 0,
+        verified: true,
+        specialty: matchedUser.notes || 'Leopard Gecko & High Morphs',
+        bio: 'Peternakan gecko berfokus pada seleksi genetik indukan berkualitas dan perawatan standar profesional.',
+        uniqueCode: clean
+      };
+      const restored = restoreSavedBreederMedia(baseRestored);
+      setCurrentBreeder(restored);
+      safeLocalStorageSetItem('geckohub_current_breeder', JSON.stringify(restored));
+      setSelectedBreeder(restored);
+      showToast(`Selamat datang kembali, ${restored.farmName}!`);
+      return true;
+    }
 
-    try {
-      const res = await fetch('/api/breeder/auth', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: clean })
-      });
-      const data = await res.json().catch(() => null);
-      if (res.ok && data?.success && data?.breeder) {
-        try {
-          localStorage.removeItem('geckohub_current_breeder');
-        } catch {}
-        const restored = restoreSavedBreederMedia(data.breeder);
-        setCurrentBreeder(restored);
-        setSelectedBreeder(restored);
-        showToast(`Selamat datang kembali, ${restored.farmName}!`);
-        return true;
-      }
-    } catch {
-      // Network error fallback: verify only against existing local user list in memory without storing code in localStorage
-      const matchedUser = users.find((u) => u.uniqueCode?.toUpperCase() === clean);
-      if (matchedUser) {
-        const baseRestored: SellerInfo = {
-          name: matchedUser.name,
-          farmName: matchedUser.farmName || matchedUser.name,
-          phone: matchedUser.phone,
-          location: matchedUser.location,
-          rating: matchedUser.rating || 0,
-          dealsCount: matchedUser.dealsCount || 0,
-          joinDate: matchedUser.joinDate || undefined,
-          createdAt: matchedUser.createdAt || undefined,
-          accountCreatedAt: matchedUser.accountCreatedAt || undefined,
-          verified: true,
-          specialty: matchedUser.notes || 'Leopard Gecko & High Morphs',
-          bio: 'Peternakan gecko berfokus pada seleksi genetik indukan berkualitas dan perawatan standar profesional.',
-          uniqueCode: clean
-        };
-        const restored = restoreSavedBreederMedia(baseRestored);
-        setCurrentBreeder(restored);
-        setSelectedBreeder(restored);
-        showToast(`Selamat datang kembali, ${restored.farmName}!`);
-        return true;
-      }
+    // Default code for Space Gecko
+    if (clean === 'GH-849201' || clean === 'GH-SPACE') {
+      const baseBreeder: SellerInfo = {
+        name: 'Rian Prakoso',
+        farmName: 'Space Gecko',
+        location: 'Malang, Jawa Timur',
+        phone: '081234567890',
+        rating: 0,
+        dealsCount: 0,
+        verified: true,
+        specialty: 'Pure Black Night & High Morphs',
+        bio: 'Peternakan gecko berfokus pada seleksi genetik indukan berkualitas dan perawatan standar profesional.',
+        uniqueCode: 'GH-849201'
+      };
+      const defaultBreeder = restoreSavedBreederMedia(baseBreeder);
+      setCurrentBreeder(defaultBreeder);
+      safeLocalStorageSetItem('geckohub_current_breeder', JSON.stringify(defaultBreeder));
+      setSelectedBreeder(defaultBreeder);
+      showToast(`Selamat datang kembali, ${defaultBreeder.farmName}!`);
+      return true;
+    }
+
+    // Default code for Omah Reptile Malang
+    if (clean === 'GH-784291' || clean === 'GH-OMAH') {
+      const baseOmah: SellerInfo = {
+        name: 'Rian Gecko Farm',
+        farmName: 'Omah Reptile Malang',
+        location: 'Malang, Jawa Timur',
+        phone: '081234567890',
+        rating: 0,
+        dealsCount: 0,
+        verified: true,
+        specialty: 'Leopard Gecko & Crested Gecko High Morphs',
+        bio: 'Peternakan gecko berfokus pada seleksi genetik indukan berkualitas dan perawatan standar profesional.',
+        uniqueCode: 'GH-784291'
+      };
+      const omahBreeder = restoreSavedBreederMedia(baseOmah);
+      setCurrentBreeder(omahBreeder);
+      safeLocalStorageSetItem('geckohub_current_breeder', JSON.stringify(omahBreeder));
+      setSelectedBreeder(omahBreeder);
+      showToast(`Selamat datang kembali, ${omahBreeder.farmName}!`);
+      return true;
     }
 
     return false;
@@ -2236,27 +2160,72 @@ export default function App() {
   }, [auctionSubTab, newestAuctions, endingSoonAuctions, auctionHistory]);
 
   const marketplaceGeckos = useMemo(() => {
-    return filteredGeckos.filter(g => g.type === 'marketplace');
-  }, [filteredGeckos]);
+    const items = filteredGeckos.filter(g => g.type === 'marketplace');
+    if (sortBy === 'price_asc') {
+      return [...items].sort((a, b) => a.price - b.price);
+    }
+    if (sortBy === 'price_desc') {
+      return [...items].sort((a, b) => b.price - a.price);
+    }
+    return items;
+  }, [filteredGeckos, sortBy]);
 
   const blacklistedCount = useMemo(() => users.filter(u => u.isBlacklisted).length, [users]);
   const cartIdSet = useMemo(() => new Set(cart.map(c => c.gecko.id)), [cart]);
 
   const handleOpenCalculator = useCallback(() => setIsCalculatorOpen(true), []);
-  const handleOpenDOA = useCallback(() => setIsDOAOpen(true), []);
   const handleOpenAdmin = useCallback(() => setIsAdminModalOpen(true), []);
   const handleOpenAboutUs = useCallback(() => setIsAboutUsOpen(true), []);
   const handleOpenDiscussionForum = useCallback(() => setIsDiscussionForumOpen(true), []);
-  const isRestoringSessionRef = useRef(isRestoringSession);
-  isRestoringSessionRef.current = isRestoringSession;
   const handleOpenRegisterOrProfile = useCallback(() => {
-    if (isRestoringSessionRef.current) return;
     if (currentBreederRef.current) {
       setSelectedBreeder(currentBreederRef.current);
     } else {
       setIsRegisterBreederOpen(true);
     }
   }, []);
+
+  const handleShareGecko = useCallback(
+    (gecko: GeckoItem) => {
+      if (typeof window === 'undefined') return;
+      const shareUrl = `${window.location.origin}/?gecko=${encodeURIComponent(gecko.id)}`;
+      const shareTitle = `${gecko.name} — GeckoHub.Id`;
+      const shareText =
+        gecko.type === 'auction'
+          ? `Ikuti lelang ${gecko.name} (${gecko.morph}) di GeckoHub.Id!`
+          : `Lihat ${gecko.name} (${gecko.morph}) seharga Rp ${gecko.price.toLocaleString('id-ID')} di GeckoHub.Id!`;
+
+      if (navigator.share) {
+        navigator
+          .share({ title: shareTitle, text: shareText, url: shareUrl })
+          .catch(() => {
+            navigator.clipboard?.writeText(shareUrl).then(() => {
+              showToast('Link produk berhasil disalin!');
+            }).catch(() => {});
+          });
+      } else if (navigator.clipboard?.writeText) {
+        navigator.clipboard
+          .writeText(shareUrl)
+          .then(() => showToast('Link produk berhasil disalin!'))
+          .catch(() => {});
+      }
+    },
+    [showToast]
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || geckos.length === 0) return;
+    const params = new URLSearchParams(window.location.search);
+    const sharedGeckoId = params.get('gecko');
+    if (!sharedGeckoId) return;
+    const found = geckos.find((g) => g.id === sharedGeckoId);
+    if (found) {
+      setSelectedGecko(found);
+      params.delete('gecko');
+      const nextQs = params.toString();
+      window.history.replaceState({}, '', `${window.location.pathname}${nextQs ? `?${nextQs}` : ''}`);
+    }
+  }, [geckos]);
 
   const liveSelectedGecko = useMemo(() => {
     if (!selectedGecko) return null;
@@ -2322,9 +2291,7 @@ export default function App() {
       phone: matchedUser?.phone || '-',
       rating: matchedUser?.rating ?? 0,
       dealsCount: matchedUser?.dealsCount ?? 0,
-      joinDate: matchedUser?.joinDate || undefined,
-      createdAt: matchedUser?.createdAt || undefined,
-      accountCreatedAt: matchedUser?.accountCreatedAt || undefined,
+      joinDate: matchedUser?.joinDate || 'Member GeckoHub.Id',
       verified: Boolean(matchedUser?.verified),
       avatar: matchedUser?.avatar,
       specialty: matchedUser?.notes || 'Kolektor & Pemenang Lelang GeckoHub.Id',
@@ -2373,13 +2340,11 @@ export default function App() {
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         onOpenCalculator={handleOpenCalculator}
-        onOpenDOA={handleOpenDOA}
         onOpenRegisterBreeder={handleOpenRegisterOrProfile}
         onOpenAdmin={handleOpenAdmin}
         blacklistedCount={blacklistedCount}
         onSelectBreeder={setSelectedBreeder}
         currentBreeder={currentBreeder}
-        isRestoringSession={isRestoringSession}
         activeAuctionsCount={activeAuctionsCount}
         theme={theme}
         onToggleTheme={handleToggleTheme}
@@ -2397,36 +2362,39 @@ export default function App() {
             {/* Sliding Banner Carousel: Sewa Iklan Gecko & Promosi Farm */}
             <AdBannerCarousel />
 
-            {/* Horizontal Scrolling Menu Bar (Lelang & Marketplace, Kalkulator Morph, Beli Langsung, Lelang Live) */}
+            {/* Clean Action & Filter Bar */}
             <div className="pt-1">
-              <div className="flex items-center gap-3 overflow-x-auto lg:overflow-x-visible lg:flex-wrap lg:whitespace-normal whitespace-nowrap pb-2 pt-1 scroll-smooth horizontal-menu-scroll">
-                {/* Tombol Lelang & Marketplace dengan Icon Plus Lingkaran */}
+              <div className="flex items-center gap-2 sm:gap-2.5 overflow-x-auto lg:overflow-x-visible lg:flex-wrap pb-2 pt-1 scroll-smooth horizontal-menu-scroll">
+                {/* Primary CTA: Pasang Lelang & Marketplace */}
                 <button
                   onClick={() => setIsCreateListingOpen(true)}
                   className="shrink-0 px-4 sm:px-5 py-2.5 bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-neutral-950 font-bold rounded-xl text-xs sm:text-sm transition-all flex items-center gap-2 shadow-sm cursor-pointer whitespace-nowrap"
                 >
                   <PlusCircle className="w-4 h-4 text-neutral-950" />
-                  <span>Lelang & Marketplace</span>
+                  <span>Pasang Lelang &amp; Jual</span>
                 </button>
 
-                {/* Tombol Kalkulator Morph */}
+                {/* Tab Semua Koleksi (terutama untuk mobile/tablet) */}
                 <button
-                  onClick={() => setIsCalculatorOpen(true)}
-                  className="shrink-0 px-4 py-2.5 bg-neutral-900 hover:bg-neutral-800 text-neutral-200 border border-neutral-800 hover:border-neutral-700 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap"
+                  onClick={() => setActiveTab('all')}
+                  className={`lg:hidden shrink-0 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap border ${
+                    activeTab === 'all'
+                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/50'
+                      : 'bg-neutral-900/80 text-neutral-300 border-neutral-800 hover:border-neutral-700'
+                  }`}
                 >
-                  <Dna className="w-4 h-4 text-emerald-400" />
-                  <span>Kalkulator Morph</span>
+                  <span>Semua</span>
                 </button>
 
                 {/* Tombol Beli Langsung (Marketplace) */}
                 <button
                   onClick={() => {
                     setActiveTab('marketplace');
-                    window.scrollTo({ top: 380, behavior: 'smooth' });
+                    window.scrollTo({ top: 340, behavior: 'smooth' });
                   }}
-                  className={`shrink-0 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap border ${
+                  className={`shrink-0 px-3.5 sm:px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap border ${
                     activeTab === 'marketplace'
-                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50'
+                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/50'
                       : 'bg-neutral-900/80 text-neutral-300 border-neutral-800 hover:border-neutral-700'
                   }`}
                 >
@@ -2438,11 +2406,11 @@ export default function App() {
                 <button
                   onClick={() => {
                     setActiveTab('auction');
-                    window.scrollTo({ top: 380, behavior: 'smooth' });
+                    window.scrollTo({ top: 340, behavior: 'smooth' });
                   }}
-                  className={`shrink-0 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap border ${
+                  className={`shrink-0 px-3.5 sm:px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap border ${
                     activeTab === 'auction'
-                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50'
+                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/50'
                       : 'bg-neutral-900/80 text-neutral-300 border-neutral-800 hover:border-neutral-700'
                   }`}
                 >
@@ -2450,8 +2418,17 @@ export default function App() {
                   <span>Lelang</span>
                 </button>
 
-                {/* Tombol Panel Utama */}
-                {(!currentBreeder || Boolean(staffSession)) && (
+                {/* Tombol Kalkulator Morph (mobile quick-access; desktop sudah ada di Navbar) */}
+                <button
+                  onClick={() => setIsCalculatorOpen(true)}
+                  className="lg:hidden shrink-0 px-3.5 py-2.5 bg-neutral-900 hover:bg-neutral-800 text-neutral-200 border border-neutral-800 hover:border-neutral-700 rounded-xl text-xs font-semibold transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap"
+                >
+                  <Dna className="w-4 h-4 text-emerald-400" />
+                  <span>Kalkulator Morph</span>
+                </button>
+
+                {/* Tombol Panel Utama: tampil di bar atas hanya saat sesi staff aktif */}
+                {Boolean(staffSession) && (
                   <button
                     type="button"
                     onClick={handleOpenAdmin}
@@ -2468,53 +2445,73 @@ export default function App() {
                     )}
                   </button>
                 )}
-
-                {/* Tombol Live Video (Disembunyikan) */}
-                {false && (
-                  <button
-                    type="button"
-                    onClick={() => setIsLiveVideoOpen(true)}
-                    className="shrink-0 min-h-[40px] px-4 py-2.5 bg-neutral-900/90 hover:bg-neutral-800 active:scale-95 text-neutral-100 border border-rose-500/40 hover:border-rose-400/70 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap"
-                  >
-                    <Radio className="w-4 h-4 text-rose-400" />
-                    <span>Live Video</span>
-                  </button>
-                )}
-
-                {/* Tombol Cek Ongkir (Disembunyikan) */}
-                {false && (
-                  <button
-                    onClick={() => setIsShippingCheckOpen(true)}
-                    className="hidden shrink-0 px-4 py-2.5 bg-neutral-900 hover:bg-neutral-800 text-neutral-200 border border-neutral-800 hover:border-neutral-700 rounded-xl text-xs sm:text-sm font-semibold transition-all items-center gap-2 cursor-pointer whitespace-nowrap"
-                  >
-                    <Truck className="w-4 h-4 text-emerald-400" />
-                    <span>Cek Ongkir</span>
-                  </button>
-                )}
               </div>
             </div>
 
-            {/* Pencarian Katalog & Breeder (Lelang & Marketplace) */}
-            <div className="relative">
-              <Search className="w-4 h-4 text-emerald-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Cari gecko atau breeder"
-                aria-label="Cari gecko atau breeder"
-                className="w-full min-h-[42px] pl-10 pr-10 py-2 bg-neutral-900/90 border border-neutral-800 rounded-xl text-xs sm:text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-emerald-500 transition-colors shadow-sm"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  aria-label="Hapus pencarian"
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
+            {/* Pencarian Katalog & Breeder + Filter Spesies & Urutkan */}
+            <div className="space-y-2.5">
+              <div className="flex flex-col sm:flex-row gap-2">
+                <div className="relative flex-1">
+                  <Search className="w-4 h-4 text-emerald-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Cari morph, gecko, atau nama farm..."
+                    aria-label="Cari gecko atau breeder"
+                    className="w-full min-h-[42px] pl-10 pr-10 py-2 bg-neutral-900/90 border border-neutral-800 rounded-xl text-xs sm:text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-emerald-500 transition-colors shadow-sm"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      aria-label="Hapus pencarian"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+
+                {(activeTab === 'all' || activeTab === 'marketplace') && (
+                  <select
+                    aria-label="Urutkan produk marketplace"
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value as 'newest' | 'price_asc' | 'price_desc')}
+                    className="min-h-[42px] px-3.5 py-2 bg-neutral-900/90 border border-neutral-800 rounded-xl text-xs sm:text-sm text-neutral-200 font-semibold focus:outline-none focus:border-emerald-500 cursor-pointer shrink-0"
+                  >
+                    <option value="newest">Urutkan: Terbaru</option>
+                    <option value="price_asc">Harga: Termurah</option>
+                    <option value="price_desc">Harga: Termahal</option>
+                  </select>
+                )}
+              </div>
+
+              {/* Chips Filter Spesies */}
+              <div className="flex items-center gap-1.5 overflow-x-auto horizontal-menu-scroll pb-0.5">
+                {(
+                  [
+                    { id: 'all', label: 'Semua Spesies' },
+                    { id: 'Leopard Gecko', label: 'Leopard Gecko' },
+                    { id: 'Crested Gecko', label: 'Crested Gecko' },
+                    { id: 'African Fat Tail', label: 'African Fat Tail' },
+                    { id: 'Tokay Gecko', label: 'Tokay Gecko' }
+                  ] as const
+                ).map((sp) => (
+                  <button
+                    key={sp.id}
+                    type="button"
+                    onClick={() => setSelectedSpecies(sp.id)}
+                    className={`shrink-0 px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-semibold transition-all cursor-pointer border whitespace-nowrap ${
+                      selectedSpecies === sp.id
+                        ? 'bg-emerald-500 text-neutral-950 border-emerald-400 font-bold shadow-xs'
+                        : 'bg-neutral-900/60 text-neutral-400 border-neutral-800 hover:border-neutral-700 hover:text-neutral-200'
+                    }`}
+                  >
+                    {sp.label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         </div>
@@ -2526,28 +2523,26 @@ export default function App() {
         {/* SECTION 1: LIVE AUCTIONS (Lelang Terbaru, Lelang Mau Berakhir <= 1 Jam, & Riwayat Lelang) */}
         {(activeTab === 'all' || activeTab === 'auction') && (hasAnyAuctionInFiltered || activeTab === 'auction') && (
           <section className="space-y-4">
-            {/* Bar Filter Lelang: Kiri = Lelang Terbaru (Hijau), Kanan = Lelang Mau Berakhir (Merah + Jam) */}
-            <div className="bg-neutral-900/70 border border-neutral-800 rounded-2xl p-3 sm:p-4 space-y-2.5 lg:space-y-0 lg:flex lg:items-center lg:justify-between lg:gap-3">
-              <div className="flex items-center justify-between gap-2 sm:gap-3 lg:justify-start lg:flex-nowrap">
+            {/* Clean Segmented Sub-Tab Lelang */}
+            <div className="bg-neutral-900/70 border border-neutral-800 rounded-2xl p-1.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="grid grid-cols-2 sm:flex sm:items-center gap-1.5 flex-1">
                 <button
                   type="button"
                   onClick={() => setAuctionSubTab('newest')}
-                  className={`flex-1 sm:flex-initial px-3.5 sm:px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-2 cursor-pointer border ${
+                  className={`px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer border ${
                     auctionSubTab === 'newest'
-                      ? 'bg-emerald-500 text-neutral-950 border-emerald-400 shadow-[0_0_16px_rgba(16,185,129,0.3)]'
-                      : 'bg-emerald-950/50 hover:bg-emerald-900/60 text-emerald-300 border-emerald-500/40'
+                      ? 'bg-emerald-500 text-neutral-950 border-emerald-400 shadow-sm'
+                      : 'bg-transparent hover:bg-neutral-800/70 text-neutral-300 border-transparent'
                   }`}
                 >
                   <Zap
-                    className={`w-4 h-4 shrink-0 ${
-                      auctionSubTab === 'newest'
-                        ? 'text-emerald-950 fill-[#39FF14]'
-                        : 'text-[#39FF14] fill-[#39FF14] drop-shadow-[0_0_6px_rgba(57,255,20,0.65)]'
+                    className={`w-3.5 h-3.5 shrink-0 ${
+                      auctionSubTab === 'newest' ? 'text-neutral-950' : 'text-emerald-400'
                     }`}
                   />
                   <span>Lelang Terbaru</span>
-                  <span className={`text-[11px] px-1.5 py-0.5 rounded font-mono font-extrabold ${
-                    auctionSubTab === 'newest' ? 'bg-black/25 text-white' : 'bg-emerald-500/20 text-emerald-300'
+                  <span className={`text-[11px] px-1.5 py-0.5 rounded-md font-mono font-bold ${
+                    auctionSubTab === 'newest' ? 'bg-black/15 text-neutral-950' : 'bg-emerald-500/15 text-emerald-400'
                   }`}>
                     {newestAuctions.length}
                   </span>
@@ -2556,43 +2551,43 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setAuctionSubTab('ending_soon')}
-                  className={`flex-1 sm:flex-initial px-3.5 sm:px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-2 cursor-pointer border ${
+                  className={`px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer border ${
                     auctionSubTab === 'ending_soon'
-                      ? 'bg-red-600 text-white border-red-400 shadow-[0_0_16px_rgba(220,38,38,0.35)]'
-                      : 'bg-red-950/50 hover:bg-red-900/60 text-red-300 border-red-500/45'
+                      ? 'bg-rose-600 text-white border-rose-500 shadow-sm'
+                      : 'bg-transparent hover:bg-neutral-800/70 text-neutral-300 border-transparent'
                   }`}
                 >
-                  <Clock className={`w-4 h-4 shrink-0 ${auctionSubTab === 'ending_soon' ? 'text-white' : 'text-red-400'}`} />
-                  <span>Lelang Mau Berakhir</span>
-                  <span className={`text-[11px] px-1.5 py-0.5 rounded font-mono font-extrabold ${
-                    auctionSubTab === 'ending_soon' ? 'bg-black/25 text-white' : 'bg-red-500/20 text-red-300'
+                  <Clock className={`w-3.5 h-3.5 shrink-0 ${auctionSubTab === 'ending_soon' ? 'text-white' : 'text-rose-400'}`} />
+                  <span>Mau Berakhir</span>
+                  <span className={`text-[11px] px-1.5 py-0.5 rounded-md font-mono font-bold ${
+                    auctionSubTab === 'ending_soon' ? 'bg-black/20 text-white' : 'bg-rose-500/15 text-rose-400'
                   }`}>
                     {endingSoonAuctions.length}
                   </span>
                 </button>
               </div>
 
-              <div className="pt-1 border-t border-neutral-800/80 lg:pt-0 lg:border-t-0 lg:ml-auto lg:shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setAuctionSubTab('history')}
-                  className={`w-full lg:w-auto lg:px-5 py-2.5 px-4 rounded-xl text-xs sm:text-sm font-extrabold transition-all flex items-center justify-center gap-2 cursor-pointer border whitespace-nowrap ${
-                    auctionSubTab === 'history'
-                      ? 'bg-amber-400 text-neutral-950 border-amber-200 ring-2 ring-amber-300/60 shadow-[0_0_16px_rgba(251,191,36,0.35)]'
-                      : 'bg-amber-400/90 hover:bg-amber-300 text-neutral-950 border-amber-300/80'
-                  }`}
-                >
-                  <History className="w-4 h-4 shrink-0 text-neutral-950" />
-                  <span>RIWAYAT LELANG</span>
-                  <span className="text-[11px] px-1.5 py-0.5 rounded font-mono font-extrabold bg-black/25 text-white">
-                    {auctionHistory.length}
-                  </span>
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => setAuctionSubTab('history')}
+                className={`w-full sm:w-auto px-3.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer border whitespace-nowrap ${
+                  auctionSubTab === 'history'
+                    ? 'bg-amber-500 text-neutral-950 border-amber-400 shadow-sm'
+                    : 'bg-neutral-950/60 hover:bg-neutral-800/70 text-amber-300 border-neutral-800'
+                }`}
+              >
+                <History className="w-3.5 h-3.5 shrink-0" />
+                <span>Riwayat Lelang</span>
+                <span className={`text-[11px] px-1.5 py-0.5 rounded-md font-mono font-bold ${
+                  auctionSubTab === 'history' ? 'bg-black/15 text-neutral-950' : 'bg-amber-500/15 text-amber-300'
+                }`}>
+                  {auctionHistory.length}
+                </span>
+              </button>
             </div>
 
             {displayedAuctions.length > 0 ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 min-[1440px]:grid-cols-4 gap-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 min-[1440px]:grid-cols-4 gap-4 sm:gap-6">
                 {displayedAuctions.map((gecko) => (
                   <LiveAuctionCard
                     key={gecko.id}
@@ -2604,6 +2599,7 @@ export default function App() {
                     onSelectWinner={handleOpenWinnerProfile}
                     onDeleteBid={handleDeleteBid}
                     onSimulateUrgency={handleSimulateUrgency}
+                    onShare={handleShareGecko}
                     currentBidderName={currentBreeder ? (currentBreeder.farmName || currentBreeder.name) : 'Kolektor_Gecko'}
                     isOwner={isAuctionOwner(gecko)}
                     finalStatus={auctionSubTab === 'history' ? deriveAuctionFinalStatus(gecko, rekberTransactions) : undefined}
@@ -2652,7 +2648,7 @@ export default function App() {
         {(activeTab === 'all' || activeTab === 'marketplace') && (
           <section>
             {marketplaceGeckos.length > 0 ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 min-[1440px]:grid-cols-4 gap-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 min-[1440px]:grid-cols-4 gap-4 sm:gap-6">
                 {marketplaceGeckos.map((gecko) => (
                   <GeckoCard
                     key={gecko.id}
@@ -2661,6 +2657,7 @@ export default function App() {
                     onBuyNow={handleBuyNow}
                     onSelectDetail={setSelectedGecko}
                     onSelectBreeder={setSelectedBreeder}
+                    onShare={handleShareGecko}
                     isInCart={cartIdSet.has(gecko.id)}
                   />
                 ))}
@@ -2688,7 +2685,7 @@ export default function App() {
       {/* Floating Transparent Controls: White/Dark Theme (top) & Translate EN/ID (bottom) */}
       <div
         data-no-translate="true"
-        className="fixed bottom-4 right-3 sm:bottom-6 sm:right-5 z-40 flex flex-col items-center gap-2 pointer-events-none"
+        className="fixed bottom-20 right-3 lg:bottom-6 sm:right-5 z-40 flex flex-col items-center gap-2 pointer-events-none"
       >
         <button
           type="button"
@@ -2737,7 +2734,6 @@ export default function App() {
           <AboutUsModal
             isOpen={isAboutUsOpen}
             onClose={() => setIsAboutUsOpen(false)}
-            onOpenDOA={handleOpenDOA}
             onOpenCalculator={handleOpenCalculator}
             onOpenAdmin={staffSession ? handleOpenAdmin : undefined}
             staffRole={staffSession?.role || null}
@@ -2764,6 +2760,9 @@ export default function App() {
             isWatchLoading={isWatchToggling}
             onToggleWatchAuction={handleToggleWatchAuction}
             onOpenWatchSettings={() => setIsWatchSettingsOpen(true)}
+            onShare={handleShareGecko}
+            onEditListing={handleEditGeckoListing}
+            onDeleteListing={handleDeleteGeckoListing}
           />
         )}
 
@@ -2779,32 +2778,9 @@ export default function App() {
 
         {selectedBreeder && (() => {
           const matchedBlacklistUser = isUserBlacklisted(selectedBreeder.farmName || selectedBreeder.name);
-          const matchedProfileUser = users.find((u) => {
-            if (selectedBreeder.uniqueCode && u.uniqueCode) {
-              return u.uniqueCode.trim().toUpperCase() === selectedBreeder.uniqueCode.trim().toUpperCase();
-            }
-            const targetFarm = (selectedBreeder.farmName || '').trim().toLowerCase();
-            if (targetFarm && u.farmName && u.farmName.trim().toLowerCase() === targetFarm) return true;
-            const targetName = (selectedBreeder.name || '').trim().toLowerCase();
-            return Boolean(targetName && u.name.trim().toLowerCase() === targetName);
-          });
-          const resolvedSelectedBreeder: SellerInfo = {
-            ...selectedBreeder,
-            accountCreatedAt:
-              matchedProfileUser?.accountCreatedAt ||
-              selectedBreeder.accountCreatedAt ||
-              matchedProfileUser?.createdAt ||
-              selectedBreeder.createdAt,
-            createdAt:
-              matchedProfileUser?.createdAt ||
-              selectedBreeder.createdAt ||
-              matchedProfileUser?.accountCreatedAt ||
-              selectedBreeder.accountCreatedAt,
-            joinDate: matchedProfileUser?.joinDate || selectedBreeder.joinDate
-          };
           return (
             <BreederProfileModal
-              seller={resolvedSelectedBreeder}
+              seller={selectedBreeder}
               onClose={() => setSelectedBreeder(null)}
               geckos={geckos}
               onSelectGecko={setSelectedGecko}
@@ -2838,7 +2814,7 @@ export default function App() {
           );
         })()}
 
-        {isRegisterBreederOpen && !isRestoringSession && (
+        {isRegisterBreederOpen && (
           <RegisterBreederModal
             isOpen={isRegisterBreederOpen}
             onClose={() => setIsRegisterBreederOpen(false)}
@@ -2853,13 +2829,6 @@ export default function App() {
           <MorphCalculatorModal
             isOpen={isCalculatorOpen}
             onClose={() => setIsCalculatorOpen(false)}
-          />
-        )}
-
-        {isDOAOpen && (
-          <DOAGuaranteeModal
-            isOpen={isDOAOpen}
-            onClose={() => setIsDOAOpen(false)}
           />
         )}
 
@@ -2930,7 +2899,6 @@ export default function App() {
             isOpen={isHelpCenterOpen}
             onClose={() => setIsHelpCenterOpen(false)}
             appLanguage={appLanguage}
-            onOpenDOA={() => setIsDOAOpen(true)}
             onOpenFaq={() => setIsFaqOpen(true)}
             onOpenContact={() => setIsContactOpen(true)}
           />
@@ -3053,9 +3021,7 @@ export default function App() {
                     rating: matchedUser.rating || 0,
                     dealsCount: matchedUser.dealsCount || 0,
                     totalSales: matchedUser.dealsCount || 0,
-                    joinDate: matchedUser.joinDate || undefined,
-                    createdAt: matchedUser.createdAt || undefined,
-                    accountCreatedAt: matchedUser.accountCreatedAt || undefined,
+                    joinDate: matchedUser.joinDate || '2026',
                     specialty: 'Breeder Terverifikasi GeckoHub.Id',
                     bio: '',
                     positiveReviewPercent: 100,
@@ -3071,8 +3037,8 @@ export default function App() {
       </Suspense>
       </ModalErrorBoundary>
 
-      {/* Footer - Minimalis, Modern, dan Responsif */}
-      <footer className="border-t border-neutral-850 bg-neutral-950 pt-7 pb-6 sm:pt-9 sm:pb-7 px-4 sm:px-6 lg:px-8 mt-4">
+      {/* Footer - Minimalis, Modern, dan Responsif (beri ruang untuk Bottom Nav di mobile) */}
+      <footer className="border-t border-neutral-850 bg-neutral-950 pt-7 pb-24 lg:pb-7 sm:pt-9 px-4 sm:px-6 lg:px-8 mt-4">
         <div className="max-w-5xl lg:max-w-7xl min-[1440px]:max-w-[1440px] mx-auto">
           <div className="grid grid-cols-2 gap-4 sm:gap-8 lg:gap-12">
             {/* Platform & Kebijakan */}
@@ -3162,11 +3128,35 @@ export default function App() {
                     FAQ
                   </button>
                 </li>
+                {(!currentBreeder || Boolean(staffSession)) && (
+                  <li>
+                    <button
+                      type="button"
+                      onClick={handleOpenAdmin}
+                      className="hover:text-rose-400 transition-colors cursor-pointer text-left flex items-center gap-1.5"
+                    >
+                      <ShieldAlert className="w-3.5 h-3.5 text-rose-400" />
+                      <span>Panel Utama (Admin / Panitia / Juri)</span>
+                    </button>
+                  </li>
+                )}
               </ul>
             </div>
           </div>
         </div>
       </footer>
+
+      <MobileBottomNav
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        onCreateListing={() => setIsCreateListingOpen(true)}
+        onOpenForum={handleOpenDiscussionForum}
+        onOpenAccount={handleOpenRegisterOrProfile}
+        activeAuctionsCount={activeAuctionsCount}
+        currentBreeder={currentBreeder}
+      />
+
+      <PwaInstallBanner />
     </div>
   );
 }

@@ -1,9 +1,11 @@
 import { JastipComplaint, JastipOrder, JastipProvider } from '../types/jastip';
 import { getIdbValue, setIdbValue } from './safeStorage';
 
-export interface JastipProviderBackupRecord extends JastipProvider {
-  passwordSalt?: string;
-  passwordHash?: string;
+export type JastipProviderBackupRecord = JastipProvider;
+
+function stripJastipSecrets(raw: any): JastipProviderBackupRecord {
+  const { passwordSalt: _ps, passwordHash: _ph, ...clean } = raw || {};
+  return clean as JastipProviderBackupRecord;
 }
 
 const JASTIP_PROVIDERS_BACKUP_KEY = 'geckohub_jastip_providers_backup_v1';
@@ -86,7 +88,13 @@ export function loadJastipProvidersBackup(): JastipProviderBackupRecord[] {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
     const deletedSet = new Set(loadDeletedJastipProviderIds());
-    cachedProviders = parsed.filter((p) => isValidProviderBackupItem(p) && !deletedSet.has(p.id));
+    const hadSecrets = parsed.some((p) => p && ('passwordSalt' in p || 'passwordHash' in p));
+    cachedProviders = parsed
+      .filter((p) => isValidProviderBackupItem(p) && !deletedSet.has(p.id))
+      .map(stripJastipSecrets);
+    if (hadSecrets) {
+      localStorage.setItem(JASTIP_PROVIDERS_BACKUP_KEY, JSON.stringify(cachedProviders));
+    }
     return cachedProviders;
   } catch {
     return [];
@@ -95,18 +103,11 @@ export function loadJastipProvidersBackup(): JastipProviderBackupRecord[] {
 
 export function saveJastipProvidersBackup(records: JastipProviderBackupRecord[]): void {
   try {
-    const existing = loadJastipProvidersBackup();
-    const existingById = new Map(existing.map((r) => [r.id, r]));
     const deletedSet = new Set(loadDeletedJastipProviderIds());
     const merged: JastipProviderBackupRecord[] = [];
     for (const r of records) {
       if (!isValidProviderBackupItem(r) || deletedSet.has(r.id)) continue;
-      const prev = existingById.get(r.id);
-      merged.push({
-        ...r,
-        passwordSalt: r.passwordSalt || prev?.passwordSalt,
-        passwordHash: r.passwordHash || prev?.passwordHash
-      });
+      merged.push(stripJastipSecrets(r));
     }
     cachedProviders = merged;
     localStorage.setItem(JASTIP_PROVIDERS_BACKUP_KEY, JSON.stringify(merged));
@@ -120,19 +121,14 @@ export function upsertJastipProviderBackup(record: JastipProviderBackupRecord | 
     saveDeletedJastipProviderIds(deleted);
 
     const current = [...loadJastipProvidersBackup()];
+    const cleanRec = stripJastipSecrets(record);
     const idx = current.findIndex(
-      (p) => p.id === record.id || p.username.toLowerCase() === record.username.toLowerCase()
+      (p) => p.id === cleanRec.id || p.username.toLowerCase() === cleanRec.username.toLowerCase()
     );
     if (idx >= 0) {
-      const prev = current[idx];
-      current[idx] = {
-        ...prev,
-        ...record,
-        passwordSalt: record.passwordSalt || prev.passwordSalt,
-        passwordHash: record.passwordHash || prev.passwordHash
-      };
+      current[idx] = { ...current[idx], ...cleanRec };
     } else {
-      current.unshift(record);
+      current.unshift(cleanRec);
     }
     cachedProviders = current;
     localStorage.setItem(JASTIP_PROVIDERS_BACKUP_KEY, JSON.stringify(current));
@@ -148,12 +144,7 @@ export function mergePublicJastipProvidersBackup(publicProviders: JastipProvider
     for (const pub of publicProviders) {
       if (!isValidProviderBackupItem(pub) || deletedSet.has(pub.id)) continue;
       const prev = map.get(pub.id);
-      map.set(pub.id, {
-        ...prev,
-        ...pub,
-        passwordSalt: prev?.passwordSalt,
-        passwordHash: prev?.passwordHash
-      });
+      map.set(pub.id, stripJastipSecrets({ ...prev, ...pub }));
     }
     const nextList = Array.from(map.values());
     cachedProviders = nextList;
@@ -255,10 +246,13 @@ export function saveJastipComplaintsBackup(complaints: JastipComplaint[]): void 
 
 let lastJastipRestorePromise: Promise<{ restoredCount: number; ok: boolean }> | null = null;
 
-export async function restoreMissingJastipDataToServer(): Promise<{
+export async function restoreMissingJastipDataToServer(adminToken?: string): Promise<{
   restoredCount: number;
   ok: boolean;
 }> {
+  if (!adminToken) {
+    return { restoredCount: 0, ok: true };
+  }
   const providers = loadJastipProvidersBackup();
   const orders = loadJastipOrdersBackup();
   const complaints = loadJastipComplaintsBackup();
@@ -274,7 +268,10 @@ export async function restoreMissingJastipDataToServer(): Promise<{
     try {
       const res = await fetch('/api/jastip/restore', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-token': adminToken
+        },
         body: JSON.stringify({
           providers,
           orders,

@@ -10,10 +10,10 @@ export const INITIAL_GECKOS: GeckoItem[] = [
     morph: 'Black Night Pure High Melanistic',
     type: 'auction',
     price: 2650000,
-    image: '/src/assets/images/gecko_black_night_1792890533676.jpg',
+    image: '/assets/images/gecko_black_night_1792890533676.jpg',
     secondaryImages: [
-      '/src/assets/images/hero_gecko_showcase_1792890533014.jpg',
-      '/src/assets/images/gecko_tangerine_tornado_1792890535137.jpg'
+      '/assets/images/hero_gecko_showcase_1792890533014.jpg',
+      '/assets/images/gecko_tangerine_tornado_1792890535137.jpg'
     ],
     seller: {
       name: 'Rian Gecko Farm',
@@ -69,9 +69,9 @@ export const INITIAL_GECKOS: GeckoItem[] = [
     morph: 'Lilly White High Dorsal Cream',
     type: 'auction',
     price: 3400000,
-    image: '/src/assets/images/gecko_crested_lilly_white_1792890535230.jpg',
+    image: '/assets/images/gecko_crested_lilly_white_1792890535230.jpg',
     secondaryImages: [
-      '/src/assets/images/hero_gecko_showcase_1792890533014.jpg'
+      '/assets/images/hero_gecko_showcase_1792890533014.jpg'
     ],
     seller: {
       name: 'Aditya Herp',

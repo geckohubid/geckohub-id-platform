@@ -104,7 +104,7 @@ export const CommitteeManagementView: React.FC<CommitteeManagementViewProps> = (
   const [formCanCheckIn, setFormCanCheckIn] = useState<boolean>(true);
   const [formCanCheckOut, setFormCanCheckOut] = useState<boolean>(true);
   const [formCanValidateJudging, setFormCanValidateJudging] = useState<boolean>(true);
-  const [formCanValidateScreening, setFormCanValidateScreening] = useState<boolean>(true);
+  const [formCanScreenAnimals, setFormCanScreenAnimals] = useState<boolean>(false);
   const [formAssignedEventIds, setFormAssignedEventIds] = useState<string[]>([]);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -171,7 +171,7 @@ export const CommitteeManagementView: React.FC<CommitteeManagementViewProps> = (
     setFormCanCheckIn(true);
     setFormCanCheckOut(true);
     setFormCanValidateJudging(true);
-    setFormCanValidateScreening(true);
+    setFormCanScreenAnimals(false);
     setFormAssignedEventIds(eventOptions[0] ? [eventOptions[0].id] : []);
     setErrorMsg(null);
     setIsFormOpen(true);
@@ -193,13 +193,11 @@ export const CommitteeManagementView: React.FC<CommitteeManagementViewProps> = (
     setFormCanValidateJudging(
       typeof acc.canValidateJudging === 'boolean'
         ? acc.canValidateJudging
-        : acc.roleTitle !== 'Verifikator Pembayaran' &&
-          acc.roleTitle !== 'Rekap Peserta' &&
-          acc.roleTitle !== 'Grading & Screening'
+        : acc.roleTitle !== 'Verifikator Pembayaran' && acc.roleTitle !== 'Rekap Peserta'
     );
-    setFormCanValidateScreening(
-      typeof acc.canValidateScreening === 'boolean'
-        ? acc.canValidateScreening
+    setFormCanScreenAnimals(
+      typeof acc.canScreenAnimals === 'boolean'
+        ? acc.canScreenAnimals
         : acc.roleTitle === 'Grading & Screening' || acc.roleTitle === 'Ketua Pelaksana'
     );
     setFormAssignedEventIds(acc.assignedEventIds || []);
@@ -227,7 +225,7 @@ export const CommitteeManagementView: React.FC<CommitteeManagementViewProps> = (
         canCheckIn: formCanCheckIn,
         canCheckOut: formCanCheckOut,
         canValidateJudging: formCanValidateJudging,
-        canValidateScreening: formCanValidateScreening,
+        canScreenAnimals: formCanScreenAnimals,
         assignedEventIds: formAssignedEventIds
       };
       if (formPassword.trim()) {
@@ -536,18 +534,17 @@ export const CommitteeManagementView: React.FC<CommitteeManagementViewProps> = (
                           {(typeof acc.canValidateJudging === 'boolean'
                             ? acc.canValidateJudging
                             : acc.roleTitle !== 'Verifikator Pembayaran' &&
-                              acc.roleTitle !== 'Rekap Peserta' &&
-                              acc.roleTitle !== 'Grading & Screening') && (
+                              acc.roleTitle !== 'Rekap Peserta') && (
                             <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 text-[10px] font-semibold">
                               Validasi Hasil Penjurian
                             </span>
                           )}
-                          {(typeof acc.canValidateScreening === 'boolean'
-                            ? acc.canValidateScreening
+                          {(typeof acc.canScreenAnimals === 'boolean'
+                            ? acc.canScreenAnimals
                             : acc.roleTitle === 'Grading & Screening' ||
                               acc.roleTitle === 'Ketua Pelaksana') && (
                             <span className="px-2 py-0.5 rounded bg-teal-500/15 text-teal-300 border border-teal-500/40 text-[10px] font-semibold">
-                              Validasi Screening Hewan
+                              Izin Screening Hewan
                             </span>
                           )}
                           {acc.isActive ? (
@@ -665,12 +662,6 @@ export const CommitteeManagementView: React.FC<CommitteeManagementViewProps> = (
               <option value="payment_rejected">Tolak Pembayaran</option>
               <option value="participant_checkin_undo">Riwayat Pembatalan Lama</option>
               <option value="report_exported">Unduh Laporan CSV</option>
-              <option value="screening_passed">Screening: Lolos</option>
-              <option value="screening_revision_requested">Screening: Perlu Perbaikan Foto</option>
-              <option value="screening_failed">Screening: Tidak Lolos</option>
-              <option value="screening_reset_pending">Screening: Reset Menunggu</option>
-              <option value="screening_photo_resubmitted">Screening: Unggah Ulang Foto</option>
-              <option value="screening_data_exported">Screening: Ekspor Rekap</option>
               <option value="committee_created">Buat Akun Panitia</option>
               <option value="committee_updated">Edit Panitia</option>
               <option value="committee_status_toggled">Aktif/Nonaktif Panitia</option>
@@ -839,21 +830,20 @@ export const CommitteeManagementView: React.FC<CommitteeManagementViewProps> = (
                       const nextRole = e.target.value;
                       setFormRoleTitle(nextRole);
                       if (!editingAccount) {
-                        if (nextRole === 'Grading & Screening') {
-                          setFormCanCheckIn(false);
-                          setFormCanCheckOut(false);
-                          setFormCanValidateJudging(false);
-                          setFormCanValidateScreening(true);
-                        } else {
-                          setFormCanCheckIn(nextRole !== 'Rekap Nilai');
-                          setFormCanCheckOut(
-                            nextRole !== 'Verifikator Pembayaran' && nextRole !== 'Rekap Nilai'
-                          );
-                          setFormCanValidateJudging(
-                            nextRole !== 'Verifikator Pembayaran' && nextRole !== 'Rekap Peserta'
-                          );
-                          setFormCanValidateScreening(nextRole === 'Ketua Pelaksana');
-                        }
+                        setFormCanCheckIn(nextRole !== 'Rekap Nilai' && nextRole !== 'Grading & Screening');
+                        setFormCanCheckOut(
+                          nextRole !== 'Verifikator Pembayaran' &&
+                            nextRole !== 'Rekap Nilai' &&
+                            nextRole !== 'Grading & Screening'
+                        );
+                        setFormCanValidateJudging(
+                          nextRole !== 'Verifikator Pembayaran' &&
+                            nextRole !== 'Rekap Peserta' &&
+                            nextRole !== 'Grading & Screening'
+                        );
+                        setFormCanScreenAnimals(
+                          nextRole === 'Grading & Screening' || nextRole === 'Ketua Pelaksana'
+                        );
                       }
                     }}
                     className="w-full px-3 py-2 bg-neutral-950 border border-neutral-800 rounded-xl text-white focus:outline-none focus:border-emerald-500 cursor-pointer"
@@ -933,15 +923,15 @@ export const CommitteeManagementView: React.FC<CommitteeManagementViewProps> = (
 
                   <label
                     className={`flex items-center gap-2 p-2.5 rounded-xl border cursor-pointer ${
-                      formCanValidateScreening
+                      formCanScreenAnimals
                         ? 'bg-teal-500/10 border-teal-500/40 text-white'
                         : 'bg-neutral-950 border-neutral-800 text-neutral-400'
                     }`}
                   >
                     <input
                       type="checkbox"
-                      checked={formCanValidateScreening}
-                      onChange={(e) => setFormCanValidateScreening(e.target.checked)}
+                      checked={formCanScreenAnimals}
+                      onChange={(e) => setFormCanScreenAnimals(e.target.checked)}
                       className="rounded border-neutral-700 text-teal-400 focus:ring-0 cursor-pointer"
                     />
                     <span className="font-semibold">Izin Validasi Screening Hewan</span>

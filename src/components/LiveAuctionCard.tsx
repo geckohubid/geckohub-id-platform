@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { GeckoItem, SellerInfo } from '../types/gecko';
-import { Clock, ShieldCheck, History, ArrowUpRight, Flame, MapPin, Trash2 } from 'lucide-react';
+import { Clock, ShieldCheck, History, ArrowUpRight, Flame, MapPin, Trash2, Share2, Check } from 'lucide-react';
 import { useServerNow } from '../utils/serverTime';
 import {
   AuctionFinalStatusCode,
@@ -17,6 +17,7 @@ interface LiveAuctionCardProps {
   onSelectWinner?: (winnerHandle: string) => void;
   onDeleteBid?: (geckoId: string, bidId: string) => void;
   onSimulateUrgency?: (geckoId: string) => void;
+  onShare?: (gecko: GeckoItem) => void;
   currentBidderName?: string;
   isOwner?: boolean;
   serverNowMs?: number;
@@ -31,6 +32,7 @@ export const LiveAuctionCard: React.FC<LiveAuctionCardProps> = React.memo(({
   onSelectBreeder,
   onSelectWinner,
   onDeleteBid,
+  onShare,
   currentBidderName,
   isOwner = false,
   serverNowMs: externalServerNowMs,
@@ -47,6 +49,14 @@ export const LiveAuctionCard: React.FC<LiveAuctionCardProps> = React.memo(({
 
   const [showHistory, setShowHistory] = useState(false);
   const [customBidAmount, setCustomBidAmount] = useState<number>(0);
+  const [copiedShare, setCopiedShare] = useState(false);
+
+  const handleShareClick = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    onShare?.(gecko);
+    setCopiedShare(true);
+    setTimeout(() => setCopiedShare(false), 1800);
+  };
 
   const auction = gecko.auctionDetails;
   const currentBid = auction?.currentBid || gecko.price;
@@ -143,15 +153,27 @@ export const LiveAuctionCard: React.FC<LiveAuctionCardProps> = React.memo(({
       {/* Card Body */}
       <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between">
         <div>
-          {/* Metadata: Lokasi Breeder & Badge Lelang */}
+          {/* Metadata: Lokasi Breeder & Badge Lelang + Share */}
           <div className="flex items-center justify-between gap-1.5 text-xs text-emerald-400 mb-1.5 font-medium">
             <div className="flex items-center gap-1.5 min-w-0">
               <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
               <span className="truncate">{gecko.seller.location || gecko.location || 'Indonesia'}</span>
             </div>
-            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-yellow-400/15 text-yellow-400 border border-yellow-400/40 flex items-center gap-1 shrink-0 whitespace-nowrap">
-              <span>Lelang Live</span>
-            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleShareClick}
+                title="Bagikan link"
+                aria-label="Bagikan link"
+                className="px-2 py-0.5 rounded bg-white dark:bg-neutral-800 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 border border-slate-200 dark:border-neutral-700 hover:border-emerald-300 dark:hover:border-emerald-500/50 text-slate-700 dark:text-neutral-300 hover:text-emerald-700 dark:hover:text-emerald-300 text-[10px] font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+              >
+                {copiedShare ? <Check className="w-3 h-3 text-emerald-400" /> : <Share2 className="w-3 h-3" />}
+                <span>{copiedShare ? 'Tersalin' : 'Bagikan'}</span>
+              </button>
+              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-yellow-400/15 text-yellow-400 border border-yellow-400/40 flex items-center gap-1 shrink-0 whitespace-nowrap">
+                <span>Lelang Live</span>
+              </span>
+            </div>
           </div>
 
           {/* Title */}

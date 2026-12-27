@@ -10,27 +10,29 @@ export interface CommitteeBackupRecord {
   createdAt: string;
   updatedAt: string;
   lastLoginAt?: string;
-  passwordSalt: string;
-  passwordHash: string;
 }
 
 const COMMITTEE_BACKUP_KEY = 'geckohub_committee_backup_v1';
+
+function stripCommitteeSecrets(raw: any): CommitteeBackupRecord {
+  const { passwordSalt: _ps, passwordHash: _ph, ...clean } = raw || {};
+  return clean as CommitteeBackupRecord;
+}
 
 export function loadCommitteeBackup(): CommitteeBackupRecord[] {
   try {
     const raw = localStorage.getItem(COMMITTEE_BACKUP_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed)
-      ? parsed.filter(
-          (r) =>
-            r &&
-            typeof r.id === 'string' &&
-            typeof r.username === 'string' &&
-            typeof r.passwordSalt === 'string' &&
-            typeof r.passwordHash === 'string'
-        )
-      : [];
+    if (!Array.isArray(parsed)) return [];
+    const hadSecrets = parsed.some((r) => r && ('passwordSalt' in r || 'passwordHash' in r));
+    const cleaned = parsed
+      .filter((r) => r && typeof r.id === 'string' && typeof r.username === 'string')
+      .map(stripCommitteeSecrets);
+    if (hadSecrets) {
+      localStorage.setItem(COMMITTEE_BACKUP_KEY, JSON.stringify(cleaned));
+    }
+    return cleaned;
   } catch {
     return [];
   }
@@ -38,7 +40,10 @@ export function loadCommitteeBackup(): CommitteeBackupRecord[] {
 
 export function saveCommitteeBackup(records: CommitteeBackupRecord[]): void {
   try {
-    localStorage.setItem(COMMITTEE_BACKUP_KEY, JSON.stringify(records));
+    const cleaned = records
+      .filter((r) => r && typeof r.id === 'string' && typeof r.username === 'string')
+      .map(stripCommitteeSecrets);
+    localStorage.setItem(COMMITTEE_BACKUP_KEY, JSON.stringify(cleaned));
   } catch {}
 }
 
@@ -50,32 +55,7 @@ export function removeCommitteeBackupById(committeeId: string): void {
   } catch {}
 }
 
-let lastRestorePromise: Promise<boolean> | null = null;
-
-export async function restoreMissingCommitteeAccountsToServer(): Promise<boolean> {
-  const cached = loadCommitteeBackup();
-  if (cached.length === 0) return false;
-  if (lastRestorePromise) return lastRestorePromise;
-
-  lastRestorePromise = (async () => {
-    try {
-      const res = await fetch('/api/committee/restore', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ accounts: cached })
-      });
-      if (!res.ok) return false;
-      const data = await res.json();
-      if (data.success && Array.isArray(data.backupRecords)) {
-        saveCommitteeBackup(data.backupRecords);
-      }
-      return Boolean(data.success);
-    } catch {
-      return false;
-    } finally {
-      lastRestorePromise = null;
-    }
-  })();
-
-  return lastRestorePromise;
+export async function restoreMissingCommitteeAccountsToServer(adminToken?: string): Promise<boolean> {
+  if (!adminToken) return false;
+  return false;
 }
