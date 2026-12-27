@@ -11,11 +11,11 @@ interface CreateListingModalProps {
 }
 
 const PRESET_IMAGES = [
-  { name: 'Black Night Obsidian', url: '/src/assets/images/gecko_black_night_1792890533676.jpg' },
-  { name: 'Tangerine Tornado Neon', url: '/src/assets/images/gecko_tangerine_tornado_1792890535137.jpg' },
-  { name: 'Crested Lilly White', url: '/src/assets/images/gecko_crested_lilly_white_1792890535230.jpg' },
-  { name: 'White Knight Super Snow', url: '/src/assets/images/gecko_white_knight_1792890535637.jpg' },
-  { name: 'Terrarium Showcase Macro', url: '/src/assets/images/hero_gecko_showcase_1792890533014.jpg' },
+  { name: 'Black Night Obsidian', url: '/assets/images/gecko_black_night_1792890533676.jpg' },
+  { name: 'Tangerine Tornado Neon', url: '/assets/images/gecko_tangerine_tornado_1792890535137.jpg' },
+  { name: 'Crested Lilly White', url: '/assets/images/gecko_crested_lilly_white_1792890535230.jpg' },
+  { name: 'White Knight Super Snow', url: '/assets/images/gecko_white_knight_1792890535637.jpg' },
+  { name: 'Terrarium Showcase Macro', url: '/assets/images/hero_gecko_showcase_1792890533014.jpg' },
 ];
 
 export const CreateListingModal: React.FC<CreateListingModalProps> = ({
@@ -34,8 +34,8 @@ export const CreateListingModal: React.FC<CreateListingModalProps> = ({
   const [parents, setParents] = useState('');
   const [diet, setDiet] = useState('Jangkrik, Dubia, Kalsium D3 Repashy');
   const [description, setDescription] = useState('');
-  const effectiveFarmName = currentBreeder?.farmName || currentBreeder?.name || '';
-  const effectiveLocation = currentBreeder?.location || '';
+  const effectiveFarmName = currentBreeder?.farmName || currentBreeder?.name || 'Omah Reptile Malang';
+  const effectiveLocation = currentBreeder?.location || 'Malang, Jawa Timur';
   const [selectedImage, setSelectedImage] = useState(PRESET_IMAGES[0].url);
   const [customImageUrl, setCustomImageUrl] = useState('');
   const [uploadedImages, setUploadedImages] = useState<{ url: string; name: string }[]>([]);

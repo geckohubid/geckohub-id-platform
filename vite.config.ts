@@ -9,9 +9,9 @@ export default defineConfig(() => {
     resolve: {
       dedupe: ['react', 'react-dom', 'react/jsx-runtime', 'react/jsx-dev-runtime'],
       alias: [
-        {find: '@', replacement: path.resolve(__dirname, '.')},
-        {find: /^react$/, replacement: path.resolve(__dirname, 'node_modules/react/index.js')},
-        {find: /^react-dom$/, replacement: path.resolve(__dirname, 'node_modules/react-dom/index.js')},
+        {find: '@', replacement: path.resolve(import.meta.dirname, '.')},
+        {find: /^react$/, replacement: path.resolve(import.meta.dirname, 'node_modules/react/index.js')},
+        {find: /^react-dom$/, replacement: path.resolve(import.meta.dirname, 'node_modules/react-dom/index.js')},
       ],
     },
     optimizeDeps: {

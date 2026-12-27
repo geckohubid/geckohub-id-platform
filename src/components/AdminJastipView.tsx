@@ -244,7 +244,7 @@ export const AdminJastipView: React.FC<AdminJastipViewProps> = ({ adminToken }) 
           (serverComplaints.length === 0 && cachedComplaints.length > 0);
 
         if (needsRestore) {
-          const restored = await restoreMissingJastipDataToServer();
+          const restored = await restoreMissingJastipDataToServer(adminToken);
           if (restored.restoredCount > 0) {
             res = await fetch(`/api/jastip/admin/dashboard?_ts=${Date.now()}`, {
               cache: 'no-store',

@@ -202,7 +202,7 @@ export interface LiveRecording {
   status: LiveRecordingStatus;
   errorMessage?: string;
   fileSizeBytes?: number;
-  mimeType?: 'video/mp4';
+  mimeType?: 'video/mp4' | 'video/webm';
   playbackUrl?: string;
   downloadUrl?: string;
   isHiddenByAdmin?: boolean;

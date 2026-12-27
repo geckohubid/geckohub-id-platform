@@ -6,7 +6,6 @@ export type StaffRole = 'admin' | 'panitia' | 'judge';
 interface AboutUsModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onOpenDOA?: () => void;
   onOpenCalculator?: () => void;
   onOpenAdmin?: () => void;
   staffRole?: StaffRole | null;
@@ -15,7 +14,6 @@ interface AboutUsModalProps {
 export const AboutUsModal: React.FC<AboutUsModalProps> = ({
   isOpen,
   onClose,
-  onOpenDOA,
   onOpenCalculator,
 }) => {
   if (!isOpen) return null;
@@ -66,16 +64,10 @@ export const AboutUsModal: React.FC<AboutUsModalProps> = ({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-2">
-              <div 
-                onClick={() => {
-                  onClose();
-                  onOpenDOA?.();
-                }}
-                className="p-4 rounded-xl bg-gradient-to-br from-emerald-950/40 via-neutral-950 to-neutral-900 border border-emerald-500/30 hover:border-emerald-500 transition-all cursor-pointer group"
-              >
-                <h4 className="text-xs font-bold text-white mb-1">Garansi D.O.A 100%</h4>
+              <div className="p-4 rounded-xl bg-gradient-to-br from-emerald-950/40 via-neutral-950 to-neutral-900 border border-emerald-500/30">
+                <h4 className="text-xs font-bold text-white mb-1">Rekber SafePay Resmi</h4>
                 <p className="text-[11px] text-neutral-400 leading-relaxed text-justify">
-                  Garansi uang kembali atau penggantian unit jika gecko tiba dalam kondisi mati dengan bukti video unboxing utuh tanpa jeda.
+                  Dana pembeli ditahan aman oleh sistem GeckoHub.Id hingga paket gecko diterima dengan selamat sesuai deskripsi.
                 </p>
               </div>
 

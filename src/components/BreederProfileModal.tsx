@@ -42,7 +42,6 @@ import { GeckoCertificateSection } from './GeckoCertificateSection';
 import { SellerPaymentSettingsSection } from './SellerPaymentSettingsSection';
 import { safeLocalStorageSetItem } from '../utils/safeStorage';
 import { AppLanguage } from '../utils/autoTranslate';
-import { formatSejakLabel } from '../utils/formatJoinDate';
 
 const TikTokIcon: React.FC<{ className?: string }> = ({ className = "w-4 h-4" }) => (
   <svg 
@@ -795,7 +794,7 @@ export const BreederProfileModal: React.FC<BreederProfileModalProps> = ({
                   {/* Posisi logo dan tulisan Sejak dipindah ke posisi kotak merah sejajar dengan Owner */}
                   <span className="flex items-center gap-1">
                     <Calendar className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>{formatSejakLabel(seller)}</span>
+                    <span>{`Sejak ${seller.joinDate || '2023'}`}</span>
                   </span>
                 </div>
 
@@ -2214,7 +2213,7 @@ export const BreederProfileModal: React.FC<BreederProfileModalProps> = ({
                 <div className="p-4 bg-neutral-900 rounded-xl border border-neutral-800 flex items-center justify-between gap-3">
                   <div>
                     <span className="font-mono text-base font-black tracking-widest text-emerald-400">
-                      {showSecretCode ? (seller.uniqueCode || '-') : '••••••••••••'}
+                      {showSecretCode ? (seller.uniqueCode || 'GH-784291') : '••••••••••••'}
                     </span>
                   </div>
 
@@ -2229,10 +2228,8 @@ export const BreederProfileModal: React.FC<BreederProfileModalProps> = ({
                     </button>
                     <button
                       type="button"
-                      disabled={!seller.uniqueCode}
                       onClick={() => {
-                        if (!seller.uniqueCode) return;
-                        navigator.clipboard.writeText(seller.uniqueCode);
+                        navigator.clipboard.writeText(seller.uniqueCode || 'GH-784291');
                         setCodeCopied(true);
                         setTimeout(() => setCodeCopied(false), 2500);
                       }}

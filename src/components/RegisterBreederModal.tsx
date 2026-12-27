@@ -17,7 +17,6 @@ import {
   Youtube
 } from 'lucide-react';
 import { upsertJastipProviderBackup } from '../utils/jastipBackup';
-import { formatIndonesianJoinDate } from '../utils/formatJoinDate';
 
 const TikTokIcon: React.FC<{ className?: string }> = ({ className = "w-4 h-4" }) => (
   <svg 
@@ -33,7 +32,7 @@ interface RegisterBreederModalProps {
   isOpen: boolean;
   onClose: () => void;
   onRegisterSuccess: (breeder: SellerInfo) => void;
-  onLoginWithCode?: (uniqueCode: string) => boolean | Promise<boolean>;
+  onLoginWithCode?: (uniqueCode: string) => boolean;
   onSignOut?: () => void;
   currentBreeder: SellerInfo | null;
 }
@@ -51,7 +50,6 @@ export const RegisterBreederModal: React.FC<RegisterBreederModalProps> = ({
   // Login form state
   const [inputCode, setInputCode] = useState('');
   const [loginError, setLoginError] = useState('');
-  const [isLoggingIn, setIsLoggingIn] = useState(false);
 
   // Register form state
   const [name, setName] = useState('');
@@ -86,24 +84,17 @@ export const RegisterBreederModal: React.FC<RegisterBreederModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleLoginSubmit = async (e: React.FormEvent) => {
+  const handleLoginSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError('');
-    if (!inputCode.trim() || isLoggingIn) return;
+    if (!inputCode.trim()) return;
 
     if (onLoginWithCode) {
-      setIsLoggingIn(true);
-      try {
-        const success = await onLoginWithCode(inputCode.trim());
-        if (success) {
-          onClose();
-        } else {
-          setLoginError('Kode akun tidak ditemukan. Pastikan format kode benar (contoh: GH-XXXXXX).');
-        }
-      } catch {
-        setLoginError('Gagal terhubung ke server untuk verifikasi kode akun.');
-      } finally {
-        setIsLoggingIn(false);
+      const success = onLoginWithCode(inputCode.trim());
+      if (success) {
+        onClose();
+      } else {
+        setLoginError('Kode akun tidak ditemukan. Pastikan format kode benar (contoh: GH-XXXXXX).');
       }
     }
   };
@@ -114,7 +105,6 @@ export const RegisterBreederModal: React.FC<RegisterBreederModalProps> = ({
 
     // Generate unique code for breeder (e.g. GH-784291)
     const generatedCode = `GH-${Math.floor(100000 + Math.random() * 900000)}`;
-    const nowIso = new Date().toISOString();
 
     const newBreeder: SellerInfo = {
       name: name.trim(),
@@ -124,9 +114,7 @@ export const RegisterBreederModal: React.FC<RegisterBreederModalProps> = ({
       rating: 0,
       dealsCount: 0,
       totalSales: 0,
-      joinDate: formatIndonesianJoinDate(nowIso) || undefined,
-      createdAt: nowIso,
-      accountCreatedAt: nowIso,
+      joinDate: 'Oktober 2026',
       specialty: specialty.trim(),
       bio: bio.trim(),
       positiveReviewPercent: 0,
@@ -339,10 +327,9 @@ export const RegisterBreederModal: React.FC<RegisterBreederModalProps> = ({
               </button>
               <button
                 type="submit"
-                disabled={isLoggingIn}
-                className="px-6 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-neutral-950 font-bold rounded-xl text-xs sm:text-sm shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-95 disabled:opacity-60"
+                className="px-6 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-neutral-950 font-bold rounded-xl text-xs sm:text-sm shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-95"
               >
-                <span>{isLoggingIn ? 'Memeriksa...' : 'Lanjut'}</span>
+                <span>Lanjut</span>
               </button>
             </div>
           </form>

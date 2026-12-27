@@ -83,7 +83,7 @@ export const AdminSponsorshipView: React.FC<AdminSponsorshipViewProps> = ({
       let serverSponsors: SponsorFarm[] = Array.isArray(data.sponsors) ? data.sponsors : [];
       const localBackup = loadSponsorshipsBackup();
       if (localBackup.length > 0 && serverSponsors.length < localBackup.length) {
-        const restored = await restoreMissingSponsorshipsToServer();
+        const restored = await restoreMissingSponsorshipsToServer(adminToken);
         if (restored.restoredCount > 0) {
           res = await fetch('/api/admin/sponsorships', {
             headers: { 'x-admin-token': adminToken },

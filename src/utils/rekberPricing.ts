@@ -1,6 +1,6 @@
 export type RekberPaymentMethod = 'qris' | 'bank';
 
-export type RekberBankCode = 'BCA' | 'BRI' | 'BNI' | 'Mandiri';
+export type RekberBankCode = 'BCA' | 'Seabank' | 'BNI' | 'Mandiri';
 
 export interface RekberBankAccountInfo {
   bank: RekberBankCode;
@@ -20,13 +20,13 @@ export interface RekberSenderAccount {
 }
 
 export const GECKOHUB_REKBER_BANKS: Record<RekberBankCode, RekberBankAccountInfo> = {
-  BCA: { bank: 'BCA', number: '849022194401', holder: 'PT GeckoHub Digital Indonesia' },
-  BRI: { bank: 'BRI', number: '034101008829503', holder: 'PT GeckoHub Digital Indonesia' },
-  BNI: { bank: 'BNI', number: '1184772091', holder: 'PT GeckoHub Digital Indonesia' },
+  BCA: { bank: 'BCA', number: '3930326096', holder: 'Tegar Awan Sabrang Cakrawala' },
+  Seabank: { bank: 'Seabank', number: '901292072649', holder: 'Tegar Awan SC' },
+  BNI: { bank: 'BNI', number: '798752032', holder: 'Tegar Awan SC' },
   Mandiri: { bank: 'Mandiri', number: '1440021988304', holder: 'PT GeckoHub Digital Indonesia' }
 };
 
-export const GECKOHUB_REKBER_BANK_LIST: RekberBankCode[] = ['BCA', 'BRI', 'BNI', 'Mandiri'];
+export const GECKOHUB_REKBER_BANK_LIST: RekberBankCode[] = ['BCA', 'Seabank', 'BNI', 'Mandiri'];
 
 export function createDefaultReceivingAccounts(): RekberReceivingAccount[] {
   const nowIso = new Date().toISOString();

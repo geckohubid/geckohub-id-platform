@@ -160,9 +160,9 @@ const DEFAULT_EVENT_CLASSES = [
 ];
 
 const EVENT_BANK_ACCOUNTS: Record<EventBankName, { bank: EventBankName; number: string; holder: string }> = {
-  BCA: { bank: 'BCA', number: '849022194401', holder: 'PT GeckoHub Digital Indonesia' },
-  BRI: { bank: 'BRI', number: '034101008829503', holder: 'PT GeckoHub Digital Indonesia' },
-  BNI: { bank: 'BNI', number: '1184772091', holder: 'PT GeckoHub Digital Indonesia' },
+  BCA: { bank: 'BCA', number: '3930326096', holder: 'Tegar Awan Sabrang Cakrawala' },
+  Seabank: { bank: 'Seabank', number: '901292072649', holder: 'Tegar Awan SC' },
+  BNI: { bank: 'BNI', number: '798752032', holder: 'Tegar Awan SC' },
   Mandiri: { bank: 'Mandiri', number: '1440021988304', holder: 'PT GeckoHub Digital Indonesia' }
 };
 
@@ -934,8 +934,9 @@ export const DiscussionForumModal: React.FC<DiscussionForumModalProps> = ({
   const [regPhone, setRegPhone] = useState('');
   const [regCity, setRegCity] = useState('');
   const [regGeckos, setRegGeckos] = useState<ForumEventGeckoEntry[]>([]);
-  const [regPaymentMethod, setRegPaymentMethod] = useState<EventPaymentMethod>('qris');
+  const [regPaymentMethod, setRegPaymentMethod] = useState<EventPaymentMethod>('bank');
   const [regBankName, setRegBankName] = useState<EventBankName>('BCA');
+  const [eventBankAccounts, setEventBankAccounts] = useState<Record<EventBankName, { bank: EventBankName; number: string; holder: string; isActive?: boolean }>>(EVENT_BANK_ACCOUNTS);
   const [regSenderAccount, setRegSenderAccount] = useState('');
   const [regPaymentProof, setRegPaymentProof] = useState<string | undefined>(undefined);
   const [regPaymentProofName, setRegPaymentProofName] = useState<string | undefined>(undefined);
@@ -951,8 +952,31 @@ export const DiscussionForumModal: React.FC<DiscussionForumModalProps> = ({
   const [isBarcodeScannerOpen, setIsBarcodeScannerOpen] = useState(false);
   const [verifyBarcodeValue, setVerifyBarcodeValue] = useState<string | null>(null);
   const [adminCheckInCode, setAdminCheckInCode] = useState('');
-  const [reuploadMethod, setReuploadMethod] = useState<EventPaymentMethod>('qris');
+  const [reuploadMethod, setReuploadMethod] = useState<EventPaymentMethod>('bank');
   const [reuploadBankName, setReuploadBankName] = useState<EventBankName>('BCA');
+
+  useEffect(() => {
+    if (!isOpen) return;
+    fetch('/api/rekber/receiving-accounts', { cache: 'no-store' })
+      .then((res) => res.json())
+      .then((data) => {
+        if (!data?.success || !Array.isArray(data.bankAccounts)) return;
+        const nextMap: Record<EventBankName, { bank: EventBankName; number: string; holder: string; isActive?: boolean }> = { ...EVENT_BANK_ACCOUNTS };
+        for (const acc of data.bankAccounts) {
+          const bankCode = acc?.bank as EventBankName;
+          if (bankCode && nextMap[bankCode]) {
+            nextMap[bankCode] = {
+              bank: bankCode,
+              number: String(acc.number || nextMap[bankCode].number),
+              holder: String(acc.holder || nextMap[bankCode].holder),
+              isActive: typeof acc.isActive === 'boolean' ? acc.isActive : true
+            };
+          }
+        }
+        setEventBankAccounts(nextMap);
+      })
+      .catch(() => {});
+  }, [isOpen]);
   const [reuploadSenderAccount, setReuploadSenderAccount] = useState('');
   const [reuploadProof, setReuploadProof] = useState<string | undefined>(undefined);
   const [reuploadProofName, setReuploadProofName] = useState<string | undefined>(undefined);
@@ -960,13 +984,12 @@ export const DiscussionForumModal: React.FC<DiscussionForumModalProps> = ({
   const [isSubmittingReupload, setIsSubmittingReupload] = useState(false);
   const [isDownloadingTicket, setIsDownloadingTicket] = useState(false);
   const [proofZoomUrl, setProofZoomUrl] = useState<string | null>(null);
-  const [resubmitTargetGeckoId, setResubmitTargetGeckoId] = useState<string | null>(null);
-  const [resubmitTop, setResubmitTop] = useState<string | undefined>(undefined);
-  const [resubmitSide, setResubmitSide] = useState<string | undefined>(undefined);
-  const [resubmitFront, setResubmitFront] = useState<string | undefined>(undefined);
-  const [resubmitNote, setResubmitNote] = useState('');
-  const [resubmitError, setResubmitError] = useState<string | null>(null);
-  const [isSubmittingResubmit, setIsSubmittingResubmit] = useState(false);
+  const [reuploadScreeningGeckoId, setReuploadScreeningGeckoId] = useState<string | null>(null);
+  const [reuploadScreeningTop, setReuploadScreeningTop] = useState<string | undefined>(undefined);
+  const [reuploadScreeningSide, setReuploadScreeningSide] = useState<string | undefined>(undefined);
+  const [reuploadScreeningFront, setReuploadScreeningFront] = useState<string | undefined>(undefined);
+  const [reuploadScreeningNote, setReuploadScreeningNote] = useState('');
+  const [isSubmittingScreeningReupload, setIsSubmittingScreeningReupload] = useState(false);
 
   // Comment & Reply inputs inside Event Detail View
   const [commentText, setCommentText] = useState('');
@@ -2172,7 +2195,7 @@ export const DiscussionForumModal: React.FC<DiscussionForumModalProps> = ({
     if (e) e.stopPropagation();
     const existing = post.eventParticipants?.find((p) => p.userId === callerIdentity.userId);
     if (existing) {
-      setReuploadMethod(existing.paymentMethod || 'qris');
+      setReuploadMethod('bank');
       setReuploadBankName(existing.bankName || 'BCA');
       setReuploadSenderAccount(existing.paymentAccountSender || '');
       setReuploadProof(undefined);
@@ -2188,7 +2211,7 @@ export const DiscussionForumModal: React.FC<DiscussionForumModalProps> = ({
     setRegPhone(currentBreeder && callerIdentity.phone && callerIdentity.phone !== '-' ? callerIdentity.phone : '');
     setRegCity(currentBreeder?.location || '');
     setRegGeckos([createEmptyGeckoEntry(post)]);
-    setRegPaymentMethod('qris');
+    setRegPaymentMethod('bank');
     setRegBankName('BCA');
     setRegSenderAccount('');
     setRegPaymentProof(undefined);
@@ -2196,12 +2219,26 @@ export const DiscussionForumModal: React.FC<DiscussionForumModalProps> = ({
     setRegError(null);
   };
 
-  const handleGeckoPhotoUpload = async (entryId: string, e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleGeckoPhotoUpload = async (
+    entryId: string,
+    e: React.ChangeEvent<HTMLInputElement>,
+    slot: 'topPhotoUrl' | 'sidePhotoUrl' | 'frontPhotoUrl' = 'topPhotoUrl'
+  ) => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
       const compressed = await compressImageFile(file);
-      setRegGeckos((prev) => prev.map((g) => (g.id === entryId ? { ...g, photoUrl: compressed } : g)));
+      setRegGeckos((prev) =>
+        prev.map((g) =>
+          g.id === entryId
+            ? {
+                ...g,
+                [slot]: compressed,
+                ...(slot === 'topPhotoUrl' ? { photoUrl: compressed } : {})
+              }
+            : g
+        )
+      );
     } catch (err: any) {
       showToast(err?.message || 'Gagal mengunggah foto gecko.');
     } finally {
@@ -2209,88 +2246,74 @@ export const DiscussionForumModal: React.FC<DiscussionForumModalProps> = ({
     }
   };
 
-  const handleGeckoAnglePhotoUpload = async (
-    entryId: string,
-    angle: 'top' | 'side' | 'front',
+  const handleScreeningReuploadFile = async (
+    slot: 'top' | 'side' | 'front',
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
       const compressed = await compressImageFile(file);
-      setRegGeckos((prev) =>
-        prev.map((g) => {
-          if (g.id !== entryId) return g;
-          if (angle === 'top') return { ...g, photoTopUrl: compressed, photoUrl: compressed };
-          if (angle === 'side') return { ...g, photoSideUrl: compressed };
-          return { ...g, photoFrontUrl: compressed };
-        })
-      );
+      if (slot === 'top') setReuploadScreeningTop(compressed);
+      else if (slot === 'side') setReuploadScreeningSide(compressed);
+      else setReuploadScreeningFront(compressed);
     } catch (err: any) {
-      showToast(err?.message || 'Gagal mengunggah foto sudut screening.');
+      showToast(err?.message || 'Gagal memproses foto perbaikan.');
     } finally {
       e.target.value = '';
     }
   };
 
-  const handleResubmitAngleUpload = async (
-    angle: 'top' | 'side' | 'front',
-    e: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const compressed = await compressImageFile(file);
-      if (angle === 'top') setResubmitTop(compressed);
-      else if (angle === 'side') setResubmitSide(compressed);
-      else setResubmitFront(compressed);
-      setResubmitError(null);
-    } catch (err: any) {
-      setResubmitError(err?.message || 'Gagal memproses foto perbaikan.');
-    } finally {
-      e.target.value = '';
-    }
-  };
-
-  const handleSubmitScreeningResubmit = async (postId: string, geckoId: string) => {
-    if (isSubmittingResubmit) return;
-    if (!resubmitTop && !resubmitSide && !resubmitFront) {
-      setResubmitError('Unggah minimal 1 foto perbaikan (Tampak Atas, Samping, atau Depan).');
+  const handleSubmitScreeningReupload = async (postId: string, geckoId: string) => {
+    if (!reuploadScreeningTop && !reuploadScreeningSide && !reuploadScreeningFront) {
+      showToast('Unggah minimal 1 foto perbaikan terlebih dahulu.');
       return;
     }
-    setIsSubmittingResubmit(true);
-    setResubmitError(null);
+    setIsSubmittingScreeningReupload(true);
     try {
       const res = await fetch(
-        `/api/forum/posts/${encodeURIComponent(postId)}/geckos/${encodeURIComponent(geckoId)}/resubmit-photo`,
+        `/api/forum/posts/${encodeURIComponent(postId)}/geckos/${encodeURIComponent(geckoId)}/reupload-photos`,
         {
           method: 'POST',
-          headers: buildAuthHeaders(true),
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             userId: callerIdentity.userId,
-            photoTopUrl: resubmitTop,
-            photoSideUrl: resubmitSide,
-            photoFrontUrl: resubmitFront,
-            participantNote: resubmitNote.trim() || undefined
+            topPhotoUrl: reuploadScreeningTop,
+            sidePhotoUrl: reuploadScreeningSide,
+            frontPhotoUrl: reuploadScreeningFront,
+            note: reuploadScreeningNote.trim() || undefined
           })
         }
       );
       const data = await res.json();
-      if (!res.ok || !data.success || !data.post) {
-        setResubmitError(data.error || 'Gagal mengirim foto perbaikan screening.');
-        return;
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Gagal mengunggah ulang foto screening.');
       }
-      updatePostInState(data.post);
-      setResubmitTargetGeckoId(null);
-      setResubmitTop(undefined);
-      setResubmitSide(undefined);
-      setResubmitFront(undefined);
-      setResubmitNote('');
-      showToast('Foto perbaikan screening berhasil dikirim. Status kembali Menunggu Screening.');
-    } catch {
-      setResubmitError('Gagal terhubung ke server untuk unggah ulang foto.');
+      setAllPosts((prev) =>
+        prev.map((p) => {
+          if (p.id !== postId) return p;
+          return {
+            ...p,
+            eventParticipants: (p.eventParticipants || []).map((pt) => {
+              if (pt.userId !== callerIdentity.userId) return pt;
+              return {
+                ...pt,
+                geckos: (pt.geckos || []).map((g) => (g.id === geckoId ? data.gecko : g))
+              };
+            })
+          };
+        })
+      );
+      setReuploadScreeningGeckoId(null);
+      setReuploadScreeningTop(undefined);
+      setReuploadScreeningSide(undefined);
+      setReuploadScreeningFront(undefined);
+      setReuploadScreeningNote('');
+      showToast('Foto perbaikan berhasil dikirim! Status kembali ke Menunggu Screening.');
+    } catch (err: any) {
+      showToast(err?.message || 'Gagal mengunggah ulang foto screening.');
     } finally {
-      setIsSubmittingResubmit(false);
+      setIsSubmittingScreeningReupload(false);
     }
   };
 
@@ -2378,12 +2401,7 @@ export const DiscussionForumModal: React.FC<DiscussionForumModalProps> = ({
             geckoName: g.geckoName.trim(),
             morph: g.morph.trim(),
             weight: g.weight?.trim() || undefined,
-            age: g.age?.trim() || undefined,
-            photoUrl: g.photoUrl || g.photoTopUrl || undefined,
-            photoTopUrl: g.photoTopUrl || undefined,
-            photoSideUrl: g.photoSideUrl || undefined,
-            photoFrontUrl: g.photoFrontUrl || undefined,
-            participantNote: g.participantNote?.trim() || undefined
+            age: g.age?.trim() || undefined
           })),
           paymentMethod: regPaymentMethod,
           bankName: regPaymentMethod === 'bank' ? regBankName : undefined,
@@ -3181,40 +3199,40 @@ export const DiscussionForumModal: React.FC<DiscussionForumModalProps> = ({
               </div>
             ) : (
               <>
-                {/* WhatsApp-Style Cartoon Gecko Sticker & Emoji Drawer (Clean — No Meme Photos/Reaction Pills) */}
+                {/* WhatsApp-Style Cartoon Gecko Sticker & Emoji Drawer (Adaptive Light/Dark) */}
                 {showEmojiPicker && (
                   <div
                     onClick={(e) => e.stopPropagation()}
-                    className="mb-2 bg-[#FFFFFF] border border-[#E5E7EB] rounded-2xl shadow-[0_8px_30px_rgba(15,23,42,0.08)] overflow-hidden animate-in slide-in-from-bottom-2"
+                    className="mb-2 bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-2xl shadow-[0_8px_30px_rgba(15,23,42,0.12)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.45)] overflow-hidden animate-in slide-in-from-bottom-2"
                   >
                     {/* Top Handle Bar */}
-                    <div className="pt-2 pb-1 flex justify-center bg-[#FFFFFF]">
-                      <div className="w-9 h-1 rounded-full bg-[#079669]" />
+                    <div className="pt-2 pb-1 flex justify-center bg-white dark:bg-neutral-900">
+                      <div className="w-9 h-1 rounded-full bg-emerald-600 dark:bg-emerald-500" />
                     </div>
 
                     {/* Top Controls: Search + Segmented Sticker/Emoji Switcher + Close */}
-                    <div className="px-3 pb-2.5 flex items-center justify-between gap-2 bg-[#FFFFFF] border-b border-[#E5E7EB]">
+                    <div className="px-3 pb-2.5 flex items-center justify-between gap-2 bg-white dark:bg-neutral-900 border-b border-slate-200 dark:border-neutral-800">
                       <button
                         type="button"
                         onClick={() => setShowStickerSearch((prev) => !prev)}
                         aria-label="Cari stiker"
                         className={`p-2 rounded-full transition-colors cursor-pointer shrink-0 ${
                           showStickerSearch
-                            ? 'bg-[#ECFDF5] text-[#079669]'
-                            : 'text-[#079669] hover:bg-[#ECFDF5]'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400'
+                            : 'text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/50'
                         }`}
                       >
                         <Search className="w-4 h-4" />
                       </button>
 
-                      <div className="bg-[#FFFFFF] border border-[#079669] rounded-full p-0.5 flex items-center gap-0.5 shadow-sm">
+                      <div className="bg-white dark:bg-neutral-950 border border-emerald-600 dark:border-emerald-500/70 rounded-full p-0.5 flex items-center gap-0.5 shadow-sm">
                         <button
                           type="button"
                           onClick={() => setPickerTab('stickers')}
                           className={`px-4 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer ${
                             pickerTab === 'stickers'
-                              ? 'bg-[#079669] text-[#FFFFFF] shadow-sm'
-                              : 'bg-[#FFFFFF] text-[#079669] hover:bg-[#ECFDF5]'
+                              ? 'bg-emerald-600 dark:bg-emerald-500 text-white dark:text-neutral-950 shadow-sm'
+                              : 'bg-white dark:bg-transparent text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/50'
                           }`}
                         >
                           Stiker
@@ -3224,8 +3242,8 @@ export const DiscussionForumModal: React.FC<DiscussionForumModalProps> = ({
                           onClick={() => setPickerTab('emoji')}
                           className={`px-4 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer ${
                             pickerTab === 'emoji'
-                              ? 'bg-[#079669] text-[#FFFFFF] shadow-sm'
-                              : 'bg-[#FFFFFF] text-[#079669] hover:bg-[#ECFDF5]'
+                              ? 'bg-emerald-600 dark:bg-emerald-500 text-white dark:text-neutral-950 shadow-sm'
+                              : 'bg-white dark:bg-transparent text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/50'
                           }`}
                         >
                           Emoji
@@ -3236,27 +3254,27 @@ export const DiscussionForumModal: React.FC<DiscussionForumModalProps> = ({
                         type="button"
                         onClick={() => setShowEmojiPicker(false)}
                         aria-label="Tutup"
-                        className="p-2 rounded-full text-[#374151] hover:text-[#1F2937] hover:bg-[#F3F4F6] cursor-pointer shrink-0 transition-colors"
+                        className="p-2 rounded-full text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-neutral-800 cursor-pointer shrink-0 transition-colors"
                       >
                         <X className="w-4 h-4" />
                       </button>
                     </div>
 
                     {showStickerSearch && pickerTab === 'stickers' && (
-                      <div className="px-3 pt-2.5 bg-[#FFFFFF]">
+                      <div className="px-3 pt-2.5 bg-white dark:bg-neutral-900">
                         <input
                           type="text"
                           value={stickerSearch}
                           onChange={(e) => setStickerSearch(e.target.value)}
                           placeholder="Cari stiker..."
-                          className="w-full px-3 py-1.5 rounded-xl bg-[#F8FAFC] border border-[#E5E7EB] text-xs text-[#1F2937] placeholder-[#6B7280] focus:outline-none focus:border-[#079669] focus:ring-2 focus:ring-[#079669]/15"
+                          className="w-full px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 text-xs text-slate-800 dark:text-neutral-100 placeholder-slate-500 dark:placeholder-neutral-500 focus:outline-none focus:border-emerald-600 dark:focus:border-emerald-500 focus:ring-2 focus:ring-emerald-600/15"
                         />
                       </div>
                     )}
 
                     {/* Content Area */}
                     {pickerTab === 'stickers' ? (
-                      <div className="p-3 space-y-2.5 bg-[#FFFFFF]">
+                      <div className="p-3 space-y-2.5 bg-white dark:bg-neutral-900">
                         <div className="flex items-center justify-between gap-2">
                           <button
                             type="button"
@@ -3268,11 +3286,11 @@ export const DiscussionForumModal: React.FC<DiscussionForumModalProps> = ({
                               setCreateStickerFit('cover');
                               setIsCreateStickerOpen(true);
                             }}
-                            className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-[#ECFDF5] hover:bg-[#D1FAE5] border border-[#A7F3D0] hover:border-[#079669] text-xs font-bold text-[#079669] transition-all cursor-pointer active:scale-95 shadow-sm"
+                            className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/70 border border-emerald-200 dark:border-emerald-500/40 hover:border-emerald-600 text-xs font-bold text-emerald-700 dark:text-emerald-300 transition-all cursor-pointer active:scale-95 shadow-sm"
                           >
                             <svg
                               viewBox="0 0 24 24"
-                              className="w-4 h-4 text-[#079669] shrink-0"
+                              className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0"
                               fill="none"
                               aria-hidden="true"
                             >
@@ -3300,11 +3318,11 @@ export const DiscussionForumModal: React.FC<DiscussionForumModalProps> = ({
                               {resolvedLang === 'en' ? 'Create Sticker' : 'Buat Stiker'}
                             </span>
                           </button>
-                          <span className="text-[10px] font-semibold text-[#079669]">
+                          <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
                             {resolvedLang === 'en' ? 'Cartoon Stickers' : 'Stiker Kartun'}
                           </span>
                         </div>
-                        <div className="grid grid-cols-5 gap-2 max-h-60 overflow-y-auto pr-0.5 bg-[#FFFFFF]">
+                        <div className="grid grid-cols-5 gap-2 max-h-60 overflow-y-auto pr-0.5 bg-white dark:bg-neutral-900">
                           {[...customStickers, ...GECKOHUB_CARTOON_STICKERS].filter((s) => {
                             const q = stickerSearch.trim().toLowerCase();
                             if (!q) return true;
@@ -3319,7 +3337,7 @@ export const DiscussionForumModal: React.FC<DiscussionForumModalProps> = ({
                                 disabled={isSendingChat}
                                 onClick={() => handleSendSticker(sticker)}
                                 title={`Kirim stiker ${sticker.label}`}
-                                className="w-full p-1 rounded-xl bg-[#F8FAFC] hover:bg-[#ECFDF5] border border-[#E5E7EB] hover:border-[#A7F3D0] shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all cursor-pointer flex flex-col items-center justify-center active:scale-95 disabled:opacity-50"
+                                className="w-full p-1 rounded-xl bg-slate-50 dark:bg-neutral-800/80 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 border border-slate-200 dark:border-neutral-700 hover:border-emerald-300 dark:hover:border-emerald-500/60 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all cursor-pointer flex flex-col items-center justify-center active:scale-95 disabled:opacity-50"
                               >
                                 <img
                                   src={sticker.src}
@@ -3334,7 +3352,7 @@ export const DiscussionForumModal: React.FC<DiscussionForumModalProps> = ({
                                   onClick={(e) => handleDeleteCustomSticker(sticker.id, e)}
                                   aria-label={`Hapus stiker ${sticker.label}`}
                                   title="Hapus stiker kustom"
-                                  className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#FFFFFF] border border-[#E5E7EB] text-[#6B7280] hover:text-[#DC2626] hover:border-[#FCA5A5] shadow-sm flex items-center justify-center opacity-90 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity cursor-pointer"
+                                  className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-white dark:bg-neutral-800 border border-slate-200 dark:border-neutral-700 text-slate-500 dark:text-neutral-300 hover:text-rose-600 dark:hover:text-rose-400 hover:border-rose-300 shadow-sm flex items-center justify-center opacity-90 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity cursor-pointer"
                                 >
                                   <X className="w-2.5 h-2.5" />
                                 </button>
@@ -3344,7 +3362,7 @@ export const DiscussionForumModal: React.FC<DiscussionForumModalProps> = ({
                         </div>
                       </div>
                     ) : (
-                      <div className="p-3 grid grid-cols-8 gap-1.5 max-h-56 overflow-y-auto bg-[#FFFFFF]">
+                      <div className="p-3 grid grid-cols-8 gap-1.5 max-h-56 overflow-y-auto bg-white dark:bg-neutral-900">
                         {COMMUNITY_EMOJIS.map((em) => (
                           <button
                             key={em}
@@ -3353,7 +3371,7 @@ export const DiscussionForumModal: React.FC<DiscussionForumModalProps> = ({
                               setChatInput((prev) => prev + em);
                               chatTextareaRef.current?.focus();
                             }}
-                            className="h-10 rounded-xl bg-[#F8FAFC] hover:bg-[#ECFDF5] border border-transparent hover:border-[#A7F3D0] text-xl flex items-center justify-center cursor-pointer transition-colors"
+                            className="h-10 rounded-xl bg-slate-50 dark:bg-neutral-800/80 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 border border-transparent hover:border-emerald-300 dark:hover:border-emerald-500/60 text-xl flex items-center justify-center cursor-pointer transition-colors"
                           >
                             {em}
                           </button>
@@ -4734,7 +4752,7 @@ export const DiscussionForumModal: React.FC<DiscussionForumModalProps> = ({
         const feePerEntry = getEventFeePerEntry(eventWizardPost);
         const totalFee = feePerEntry * Math.max(1, regGeckos.length);
         const eventClasses = getEventClasses(eventWizardPost);
-        const selectedBankInfo = EVENT_BANK_ACCOUNTS[regBankName];
+        const selectedBankInfo = eventBankAccounts[regBankName] || EVENT_BANK_ACCOUNTS[regBankName];
 
         return (
           <div
@@ -5009,79 +5027,89 @@ export const DiscussionForumModal: React.FC<DiscussionForumModalProps> = ({
                             </div>
                             <div>
                               <label className="block text-[11px] font-semibold text-neutral-300 mb-1">
-                                Foto Screening (3 Sudut Wajib)
+                                Catatan Peserta (Opsional)
                               </label>
-                              <div className="grid grid-cols-3 gap-2">
-                                {(
-                                  [
-                                    { angle: 'top' as const, label: 'Tampak Atas', url: entry.photoTopUrl || entry.photoUrl },
-                                    { angle: 'side' as const, label: 'Tampak Samping', url: entry.photoSideUrl },
-                                    { angle: 'front' as const, label: 'Tampak Depan', url: entry.photoFrontUrl }
-                                  ]
-                                ).map((slot) => (
-                                  <div key={slot.angle} className="space-y-1">
-                                    {!slot.url ? (
-                                      <label className="w-full min-h-[72px] p-1.5 bg-neutral-900 hover:bg-neutral-800 border border-dashed border-neutral-700 rounded-xl text-[10px] text-neutral-300 flex flex-col items-center justify-center gap-1 text-center cursor-pointer">
+                              <input
+                                type="text"
+                                value={entry.notes || ''}
+                                onChange={(e) =>
+                                  setRegGeckos((prev) =>
+                                    prev.map((g) =>
+                                      g.id === entry.id ? { ...g, notes: e.target.value } : g
+                                    )
+                                  )
+                                }
+                                placeholder="Catatan kondisi fisik/morph..."
+                                className="w-full min-h-[42px] px-3 py-2 bg-neutral-900 border border-neutral-800 rounded-xl text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-emerald-500"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <label className="block text-[11px] font-semibold text-emerald-300">
+                              Foto Wajib Screening Hewan (Tampak Atas, Samping, Depan)
+                            </label>
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                              {(
+                                [
+                                  { slot: 'topPhotoUrl', label: '1. Tampak Atas' },
+                                  { slot: 'sidePhotoUrl', label: '2. Tampak Samping' },
+                                  { slot: 'frontPhotoUrl', label: '3. Tampak Depan' }
+                                ] as const
+                              ).map(({ slot, label }) => {
+                                const imgVal =
+                                  entry[slot] || (slot === 'topPhotoUrl' ? entry.photoUrl : undefined);
+                                return (
+                                  <div
+                                    key={slot}
+                                    className="rounded-xl bg-neutral-900 border border-neutral-800 p-2 space-y-1.5"
+                                  >
+                                    <div className="text-[10px] font-bold text-neutral-300">{label}</div>
+                                    {!imgVal ? (
+                                      <label className="w-full min-h-[40px] px-2 py-2 bg-neutral-950 hover:bg-neutral-800 border border-dashed border-neutral-700 rounded-lg text-[11px] text-neutral-300 flex items-center justify-center gap-1 cursor-pointer">
                                         <ImagePlus className="w-3.5 h-3.5 text-emerald-400" />
-                                        <span className="leading-tight font-semibold">{slot.label}</span>
+                                        <span>Upload</span>
                                         <input
                                           type="file"
                                           accept="image/*"
-                                          onChange={(e) => handleGeckoAnglePhotoUpload(entry.id, slot.angle, e)}
+                                          onChange={(e) => handleGeckoPhotoUpload(entry.id, e, slot)}
                                           className="hidden"
                                         />
                                       </label>
                                     ) : (
-                                      <div className="rounded-xl overflow-hidden bg-neutral-900 border border-emerald-500/40 p-1 space-y-1">
+                                      <div className="space-y-1">
                                         <img
-                                          src={slot.url}
-                                          alt={slot.label}
-                                          className="w-full h-14 object-cover rounded-lg bg-black"
+                                          src={imgVal}
+                                          alt={label}
+                                          className="w-full h-24 object-cover rounded-lg bg-black"
                                         />
                                         <button
                                           type="button"
                                           onClick={() =>
                                             setRegGeckos((prev) =>
-                                              prev.map((g) => {
-                                                if (g.id !== entry.id) return g;
-                                                if (slot.angle === 'top') {
-                                                  return { ...g, photoTopUrl: undefined, photoUrl: undefined };
-                                                }
-                                                if (slot.angle === 'side') {
-                                                  return { ...g, photoSideUrl: undefined };
-                                                }
-                                                return { ...g, photoFrontUrl: undefined };
-                                              })
+                                              prev.map((g) =>
+                                                g.id === entry.id
+                                                  ? {
+                                                      ...g,
+                                                      [slot]: undefined,
+                                                      ...(slot === 'topPhotoUrl'
+                                                        ? { photoUrl: undefined }
+                                                        : {})
+                                                    }
+                                                  : g
+                                              )
                                             )
                                           }
-                                          className="w-full text-[9px] text-rose-400 hover:text-rose-300 font-bold text-center cursor-pointer"
+                                          className="w-full text-[10px] text-rose-400 hover:text-rose-300 font-semibold text-center cursor-pointer"
                                         >
                                           Hapus
                                         </button>
                                       </div>
                                     )}
                                   </div>
-                                ))}
-                              </div>
+                                );
+                              })}
                             </div>
-                          </div>
-                          <div>
-                            <label className="block text-[11px] font-semibold text-neutral-300 mb-1">
-                              Catatan Peserta untuk Panitia Screening (Opsional)
-                            </label>
-                            <textarea
-                              rows={2}
-                              value={entry.participantNote || ''}
-                              onChange={(e) =>
-                                setRegGeckos((prev) =>
-                                  prev.map((g) =>
-                                    g.id === entry.id ? { ...g, participantNote: e.target.value } : g
-                                  )
-                                )
-                              }
-                              placeholder="Contoh: Ekor original, kondisi sehat & nafsu makan baik..."
-                              className="w-full px-3 py-2 bg-neutral-900 border border-neutral-800 rounded-xl text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-emerald-500"
-                            />
                           </div>
                         </div>
                       ))}
@@ -5184,110 +5212,66 @@ export const DiscussionForumModal: React.FC<DiscussionForumModalProps> = ({
                       </div>
                     </div>
 
-                    {/* Pilihan Metode Pembayaran: QRIS vs Transfer Bank */}
+                    {/* Transfer Bank Panitia (Dinamis dari Admin) */}
                     <div className="space-y-3">
                       <label className="block text-xs font-semibold text-neutral-300">
-                        Informasi Rekening &amp; Metode Pembayaran Panitia
+                        Informasi Rekening Transfer Bank Panitia
                       </label>
-                      <div className="grid grid-cols-2 gap-2.5">
-                        <button
-                          type="button"
-                          onClick={() => setRegPaymentMethod('qris')}
-                          className={`min-h-[46px] p-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-all ${
-                            regPaymentMethod === 'qris'
-                              ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500'
-                              : 'bg-neutral-950 text-neutral-300 border-neutral-800 hover:border-neutral-700'
-                          }`}
-                        >
-                          <QrCode className="w-4 h-4" />
-                          <span>QRIS</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setRegPaymentMethod('bank')}
-                          className={`min-h-[46px] p-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-all ${
-                            regPaymentMethod === 'bank'
-                              ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500'
-                              : 'bg-neutral-950 text-neutral-300 border-neutral-800 hover:border-neutral-700'
-                          }`}
-                        >
-                          <Building2 className="w-4 h-4" />
-                          <span>Transfer Bank</span>
-                        </button>
-                      </div>
 
-                      {regPaymentMethod === 'qris' ? (
-                        <div className="p-4 rounded-xl bg-neutral-950 border border-neutral-800 text-center space-y-2.5">
-                          <div className="text-[11px] font-bold text-emerald-400 uppercase tracking-wider">
-                            NMID : ID1026523687097
-                          </div>
-                          <div className="bg-white p-2.5 rounded-xl inline-block shadow-inner">
-                            <img
-                              src={GECKOHUB_QRIS_URL}
-                              alt="NMID : ID1026523687097"
-                              className="w-44 h-44 object-contain mx-auto"
-                            />
-                          </div>
-                          <div className="text-xs font-bold text-neutral-300 tracking-wide">
-                            SATU QRIS UNTUK SEMUA
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="p-4 rounded-xl bg-neutral-950 border border-neutral-800 space-y-3">
-                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                            {(['BCA', 'BRI', 'BNI', 'Mandiri'] as EventBankName[]).map((bank) => (
-                              <button
-                                key={bank}
-                                type="button"
-                                onClick={() => setRegBankName(bank)}
-                                className={`min-h-[40px] px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer ${
-                                  regBankName === bank
-                                    ? 'bg-emerald-500 text-neutral-950 border-emerald-400'
-                                    : 'bg-neutral-900 text-neutral-300 border-neutral-800 hover:border-neutral-700'
-                                }`}
-                              >
-                                {bank}
-                              </button>
-                            ))}
-                          </div>
-
-                          <div className="p-3 rounded-xl bg-neutral-900 border border-neutral-800 flex items-center justify-between gap-2">
-                            <div className="space-y-0.5">
-                              <div className="text-[11px] text-neutral-400">
-                                Rekening {selectedBankInfo.bank} · a.n. {selectedBankInfo.holder}
-                              </div>
-                              <div className="text-sm font-mono font-black text-emerald-400 tracking-wider">
-                                {selectedBankInfo.number}
-                              </div>
-                            </div>
+                      <div className="p-4 rounded-xl bg-neutral-950 border border-neutral-800 space-y-3">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          {(['BCA', 'Seabank', 'BNI', 'Mandiri'] as EventBankName[]).map((bank) => (
                             <button
+                              key={bank}
                               type="button"
-                              onClick={() => {
-                                navigator.clipboard?.writeText(selectedBankInfo.number);
-                                setCopiedBankNo(true);
-                                setTimeout(() => setCopiedBankNo(false), 2000);
-                              }}
-                              className="min-h-[36px] px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0"
+                              onClick={() => setRegBankName(bank)}
+                              className={`min-h-[40px] px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer ${
+                                regBankName === bank
+                                  ? 'bg-emerald-500 text-neutral-950 border-emerald-400'
+                                  : 'bg-neutral-900 text-neutral-300 border-neutral-800 hover:border-neutral-700'
+                              }`}
                             >
-                              {copiedBankNo ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                              <span>{copiedBankNo ? 'Tersalin' : 'Salin'}</span>
+                              {bank}
                             </button>
-                          </div>
-
-                          <div>
-                            <label className="block text-[11px] font-semibold text-neutral-300 mb-1">
-                              Nama Pengirim Rekening (Opsional)
-                            </label>
-                            <input
-                              type="text"
-                              value={regSenderAccount}
-                              onChange={(e) => setRegSenderAccount(e.target.value)}
-                              placeholder="Contoh: Budi Santoso - BCA"
-                              className="w-full min-h-[40px] px-3 py-1.5 bg-neutral-900 border border-neutral-800 rounded-xl text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-emerald-500"
-                            />
-                          </div>
+                          ))}
                         </div>
-                      )}
+
+                        <div className="p-3 rounded-xl bg-neutral-900 border border-neutral-800 flex items-center justify-between gap-2">
+                          <div className="space-y-0.5">
+                            <div className="text-[11px] text-neutral-400">
+                              Rekening {selectedBankInfo.bank} · a.n. {selectedBankInfo.holder}
+                            </div>
+                            <div className="text-sm font-mono font-black text-emerald-400 tracking-wider">
+                              {selectedBankInfo.number}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(selectedBankInfo.number);
+                              setCopiedBankNo(true);
+                              setTimeout(() => setCopiedBankNo(false), 2000);
+                            }}
+                            className="min-h-[36px] px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0"
+                          >
+                            {copiedBankNo ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                            <span>{copiedBankNo ? 'Tersalin' : 'Salin'}</span>
+                          </button>
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-semibold text-neutral-300 mb-1">
+                            Nama Pengirim Rekening (Opsional)
+                          </label>
+                          <input
+                            type="text"
+                            value={regSenderAccount}
+                            onChange={(e) => setRegSenderAccount(e.target.value)}
+                            placeholder="Contoh: Budi Santoso - BCA"
+                            className="w-full min-h-[40px] px-3 py-1.5 bg-neutral-900 border border-neutral-800 rounded-xl text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-emerald-500"
+                          />
+                        </div>
+                      </div>
 
                       {/* Mandatory Upload Bukti Pembayaran (JPG, JPEG, PNG) + Preview */}
                       <div className="p-3.5 rounded-xl bg-neutral-950 border border-emerald-500/30 space-y-2.5">
@@ -5416,7 +5400,7 @@ export const DiscussionForumModal: React.FC<DiscussionForumModalProps> = ({
         const isOwnTicket = participant.userId === callerIdentity.userId;
         const registrationNumber = participant.registrationNumber || '';
         const qrPayload = isPaid ? buildParticipantQrPayload(ticketPost.id, participant) : '';
-        const reuploadBankInfo = EVENT_BANK_ACCOUNTS[reuploadBankName];
+        const reuploadBankInfo = eventBankAccounts[reuploadBankName] || EVENT_BANK_ACCOUNTS[reuploadBankName];
 
         return (
           <div
@@ -5563,15 +5547,9 @@ export const DiscussionForumModal: React.FC<DiscussionForumModalProps> = ({
                       )}
                     </div>
 
-                    {payStatus === 'paid' && !ticketCode && (
-                      <p className="text-xs text-emerald-300 leading-relaxed text-justify">
-                        <strong>Pembayaran Valid</strong> — E-Ticket akan diterbitkan otomatis setelah seluruh hewan dinyatakan <strong>Lolos Screening</strong> oleh Panitia Grading &amp; Screening.
-                      </p>
-                    )}
-
                     {payStatus === 'pending_verification' && (
                       <p className="text-xs text-amber-300 leading-relaxed text-justify">
-                        Bukti pembayaran Anda telah disimpan dan sedang diperiksa oleh Panitia. E-Ticket akan diterbitkan otomatis setelah pembayaran disetujui dan hewan Lolos Screening.
+                        Bukti pembayaran Anda telah disimpan dan sedang diperiksa oleh Panitia. E-Ticket akan diterbitkan otomatis setelah pembayaran disetujui.
                       </p>
                     )}
 
@@ -5666,26 +5644,30 @@ export const DiscussionForumModal: React.FC<DiscussionForumModalProps> = ({
                   </div>
                   {participant.geckos && participant.geckos.length > 0 ? (
                     <div className="space-y-2">
+                      {payStatus === 'paid' && !isPaid && (
+                        <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-300">
+                          Pembayaran Anda sudah <strong>Valid</strong>. E-Ticket resmi akan terbit otomatis setelah hewan dinyatakan <strong>Lolos Screening</strong> oleh Panitia Grading &amp; Screening.
+                        </div>
+                      )}
                       {participant.geckos.map((g, i) => {
                         const scrStatus = g.screeningStatus || 'pending_screening';
-                        const isNeedsRevision = scrStatus === 'needs_revision';
-                        const isResubmittingThis = resubmitTargetGeckoId === g.id;
                         const scrLabel =
-                          scrStatus === 'passed'
+                          scrStatus === 'passed_screening'
                             ? 'Lolos Screening'
-                            : scrStatus === 'needs_revision'
+                            : scrStatus === 'needs_photo_fix'
                             ? 'Perlu Perbaikan Foto'
-                            : scrStatus === 'failed'
+                            : scrStatus === 'failed_screening'
                             ? 'Tidak Lolos Screening'
                             : 'Menunggu Screening';
-                        const scrClass =
-                          scrStatus === 'passed'
+                        const scrCls =
+                          scrStatus === 'passed_screening'
                             ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                            : scrStatus === 'needs_revision'
-                            ? 'bg-orange-500/15 text-orange-300 border-orange-500/30'
-                            : scrStatus === 'failed'
+                            : scrStatus === 'needs_photo_fix'
+                            ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                            : scrStatus === 'failed_screening'
                             ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
-                            : 'bg-amber-500/15 text-amber-300 border-amber-500/30';
+                            : 'bg-neutral-800 text-neutral-300 border-neutral-700';
+                        const isReuploadingThis = reuploadScreeningGeckoId === g.id;
 
                         return (
                           <div
@@ -5694,9 +5676,9 @@ export const DiscussionForumModal: React.FC<DiscussionForumModalProps> = ({
                           >
                             <div className="flex items-center justify-between gap-2">
                               <div className="flex items-center gap-2.5 min-w-0">
-                                {(g.photoTopUrl || g.photoUrl) && (
+                                {(g.topPhotoUrl || g.photoUrl) && (
                                   <img
-                                    src={g.photoTopUrl || g.photoUrl}
+                                    src={g.topPhotoUrl || g.photoUrl}
                                     alt={g.geckoName}
                                     className="w-10 h-10 rounded-lg object-cover border border-neutral-800 shrink-0"
                                   />
@@ -5716,7 +5698,7 @@ export const DiscussionForumModal: React.FC<DiscussionForumModalProps> = ({
                                 <span className="px-2 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold">
                                   {g.eventClass}
                                 </span>
-                                <span className={`px-2 py-0.5 rounded-md border text-[9px] font-bold ${scrClass}`}>
+                                <span className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold ${scrCls}`}>
                                   {scrLabel}
                                 </span>
                               </div>
@@ -5724,95 +5706,88 @@ export const DiscussionForumModal: React.FC<DiscussionForumModalProps> = ({
 
                             {g.screeningNote && (
                               <div className="p-2 rounded-lg bg-neutral-900 border border-neutral-800 text-[11px] text-neutral-300">
-                                <span className="font-bold text-white">Catatan Screening: </span>
+                                <span className="font-bold text-amber-300">Catatan Panitia Screening: </span>
                                 {g.screeningNote}
-                                {g.screeningRevisionDeadline && (
-                                  <div className="text-[10px] text-amber-300 mt-0.5">
-                                    Batas perbaikan: {formatIndoDateTime(g.screeningRevisionDeadline)}
-                                  </div>
+                                {g.screeningDeadline && (
+                                  <span className="block text-neutral-400 mt-0.5">
+                                    Batas perbaikan: {g.screeningDeadline}
+                                  </span>
                                 )}
                               </div>
                             )}
 
-                            {isNeedsRevision && isOwnTicket && (
-                              <div className="pt-1">
-                                {!isResubmittingThis ? (
+                            {scrStatus === 'needs_photo_fix' && isOwnTicket && (
+                              <div className="space-y-2 pt-1">
+                                {!isReuploadingThis ? (
                                   <button
                                     type="button"
                                     onClick={() => {
-                                      setResubmitTargetGeckoId(g.id);
-                                      setResubmitTop(undefined);
-                                      setResubmitSide(undefined);
-                                      setResubmitFront(undefined);
-                                      setResubmitNote('');
-                                      setResubmitError(null);
+                                      setReuploadScreeningGeckoId(g.id);
+                                      setReuploadScreeningTop(undefined);
+                                      setReuploadScreeningSide(undefined);
+                                      setReuploadScreeningFront(undefined);
+                                      setReuploadScreeningNote('');
                                     }}
-                                    className="w-full py-2 px-3 rounded-xl bg-orange-500/15 hover:bg-orange-500/25 border border-orange-500/40 text-orange-300 text-[11px] font-bold cursor-pointer"
+                                    className="w-full py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-neutral-950 font-bold text-xs cursor-pointer"
                                   >
-                                    Unggah Ulang Foto Screening
+                                    Upload Ulang Foto Screening
                                   </button>
                                 ) : (
-                                  <div className="p-3 rounded-xl bg-neutral-900 border border-orange-500/40 space-y-2.5">
-                                    <div className="text-[11px] font-bold text-white">
-                                      Perbaikan Foto Screening — {g.geckoName}
+                                  <div className="p-2.5 rounded-xl bg-neutral-900 border border-amber-500/40 space-y-2">
+                                    <div className="text-[11px] font-bold text-amber-300">
+                                      Unggah Ulang Foto Perbaikan ({g.geckoName})
                                     </div>
-                                    <div className="grid grid-cols-3 gap-2">
-                                      {(
-                                        [
-                                          { angle: 'top' as const, label: 'Tampak Atas', val: resubmitTop },
-                                          { angle: 'side' as const, label: 'Samping', val: resubmitSide },
-                                          { angle: 'front' as const, label: 'Depan', val: resubmitFront }
-                                        ]
-                                      ).map((slot) => (
-                                        <div key={slot.angle}>
-                                          {!slot.val ? (
-                                            <label className="w-full min-h-[60px] p-1 bg-neutral-950 border border-dashed border-neutral-700 rounded-lg text-[10px] text-neutral-300 flex flex-col items-center justify-center gap-0.5 text-center cursor-pointer">
-                                              <ImagePlus className="w-3 h-3 text-emerald-400" />
-                                              <span>{slot.label}</span>
-                                              <input
-                                                type="file"
-                                                accept="image/*"
-                                                onChange={(e) => handleResubmitAngleUpload(slot.angle, e)}
-                                                className="hidden"
-                                              />
-                                            </label>
-                                          ) : (
-                                            <div className="rounded-lg overflow-hidden border border-emerald-500/40 p-0.5 bg-neutral-950">
-                                              <img
-                                                src={slot.val}
-                                                alt={slot.label}
-                                                className="w-full h-12 object-cover rounded"
-                                              />
-                                            </div>
-                                          )}
-                                        </div>
-                                      ))}
+                                    <div className="grid grid-cols-3 gap-1.5">
+                                      <label className="p-2 rounded-lg bg-neutral-950 border border-neutral-800 text-[10px] text-center cursor-pointer">
+                                        {reuploadScreeningTop ? 'Atas ✓' : 'Tampak Atas'}
+                                        <input
+                                          type="file"
+                                          accept="image/*"
+                                          onChange={(e) => handleScreeningReuploadFile('top', e)}
+                                          className="hidden"
+                                        />
+                                      </label>
+                                      <label className="p-2 rounded-lg bg-neutral-950 border border-neutral-800 text-[10px] text-center cursor-pointer">
+                                        {reuploadScreeningSide ? 'Samping ✓' : 'Tampak Samping'}
+                                        <input
+                                          type="file"
+                                          accept="image/*"
+                                          onChange={(e) => handleScreeningReuploadFile('side', e)}
+                                          className="hidden"
+                                        />
+                                      </label>
+                                      <label className="p-2 rounded-lg bg-neutral-950 border border-neutral-800 text-[10px] text-center cursor-pointer">
+                                        {reuploadScreeningFront ? 'Depan ✓' : 'Tampak Depan'}
+                                        <input
+                                          type="file"
+                                          accept="image/*"
+                                          onChange={(e) => handleScreeningReuploadFile('front', e)}
+                                          className="hidden"
+                                        />
+                                      </label>
                                     </div>
                                     <input
                                       type="text"
-                                      value={resubmitNote}
-                                      onChange={(e) => setResubmitNote(e.target.value)}
-                                      placeholder="Catatan tambahan perbaikan (opsional)"
-                                      className="w-full px-2.5 py-1.5 rounded-lg bg-neutral-950 border border-neutral-800 text-[11px] text-white placeholder-neutral-500 focus:outline-none focus:border-emerald-500"
+                                      value={reuploadScreeningNote}
+                                      onChange={(e) => setReuploadScreeningNote(e.target.value)}
+                                      placeholder="Catatan perbaikan (opsional)..."
+                                      className="w-full px-2.5 py-1.5 rounded-lg bg-neutral-950 border border-neutral-800 text-xs text-white"
                                     />
-                                    {resubmitError && (
-                                      <p className="text-[11px] text-rose-300 font-semibold">{resubmitError}</p>
-                                    )}
-                                    <div className="flex items-center gap-2">
+                                    <div className="flex gap-2">
                                       <button
                                         type="button"
-                                        onClick={() => setResubmitTargetGeckoId(null)}
-                                        className="flex-1 py-1.5 rounded-lg bg-neutral-800 text-neutral-300 text-[11px] font-bold cursor-pointer"
+                                        onClick={() => setReuploadScreeningGeckoId(null)}
+                                        className="flex-1 py-1.5 rounded-lg bg-neutral-800 text-neutral-300 text-xs font-semibold cursor-pointer"
                                       >
                                         Batal
                                       </button>
                                       <button
                                         type="button"
-                                        disabled={isSubmittingResubmit}
-                                        onClick={() => handleSubmitScreeningResubmit(ticketPost.id, g.id)}
-                                        className="flex-1 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-neutral-950 text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                                        disabled={isSubmittingScreeningReupload}
+                                        onClick={() => handleSubmitScreeningReupload(ticketPost.id, g.id)}
+                                        className="flex-1 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-neutral-950 text-xs font-bold cursor-pointer disabled:opacity-50"
                                       >
-                                        {isSubmittingResubmit ? 'Mengirim...' : 'Kirim Foto Perbaikan'}
+                                        {isSubmittingScreeningReupload ? 'Mengirim...' : 'Kirim Foto'}
                                       </button>
                                     </div>
                                   </div>
@@ -5843,63 +5818,36 @@ export const DiscussionForumModal: React.FC<DiscussionForumModalProps> = ({
                       </div>
                     )}
 
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setReuploadMethod('qris')}
-                        className={`min-h-[40px] rounded-xl border text-xs font-bold cursor-pointer ${
-                          reuploadMethod === 'qris'
-                            ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500'
-                            : 'bg-neutral-900 text-neutral-300 border-neutral-800'
-                        }`}
-                      >
-                        QRIS
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setReuploadMethod('bank')}
-                        className={`min-h-[40px] rounded-xl border text-xs font-bold cursor-pointer ${
-                          reuploadMethod === 'bank'
-                            ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500'
-                            : 'bg-neutral-900 text-neutral-300 border-neutral-800'
-                        }`}
-                      >
-                        Transfer Bank
-                      </button>
-                    </div>
-
-                    {reuploadMethod === 'bank' && (
-                      <div className="space-y-2">
-                        <div className="grid grid-cols-4 gap-1.5">
-                          {(['BCA', 'BRI', 'BNI', 'Mandiri'] as EventBankName[]).map((bank) => (
-                            <button
-                              key={bank}
-                              type="button"
-                              onClick={() => setReuploadBankName(bank)}
-                              className={`min-h-[34px] rounded-lg border text-[11px] font-bold cursor-pointer ${
-                                reuploadBankName === bank
-                                  ? 'bg-emerald-500 text-neutral-950 border-emerald-400'
-                                  : 'bg-neutral-900 text-neutral-300 border-neutral-800'
-                              }`}
-                            >
-                              {bank}
-                            </button>
-                          ))}
-                        </div>
-                        <div className="p-2.5 rounded-lg bg-neutral-900 border border-neutral-800 text-[11px] text-neutral-300">
-                          {reuploadBankInfo.bank}:{' '}
-                          <span className="font-mono font-bold text-emerald-400">{reuploadBankInfo.number}</span>{' '}
-                          (a.n. {reuploadBankInfo.holder})
-                        </div>
-                        <input
-                          type="text"
-                          value={reuploadSenderAccount}
-                          onChange={(e) => setReuploadSenderAccount(e.target.value)}
-                          placeholder="Nama pengirim rekening (opsional)"
-                          className="w-full min-h-[38px] px-3 py-1.5 bg-neutral-900 border border-neutral-800 rounded-xl text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-emerald-500"
-                        />
+                    <div className="space-y-2">
+                      <div className="grid grid-cols-4 gap-1.5">
+                        {(['BCA', 'Seabank', 'BNI', 'Mandiri'] as EventBankName[]).map((bank) => (
+                          <button
+                            key={bank}
+                            type="button"
+                            onClick={() => setReuploadBankName(bank)}
+                            className={`min-h-[34px] rounded-lg border text-[11px] font-bold cursor-pointer ${
+                              reuploadBankName === bank
+                                ? 'bg-emerald-500 text-neutral-950 border-emerald-400'
+                                : 'bg-neutral-900 text-neutral-300 border-neutral-800'
+                            }`}
+                          >
+                            {bank}
+                          </button>
+                        ))}
                       </div>
-                    )}
+                      <div className="p-2.5 rounded-lg bg-neutral-900 border border-neutral-800 text-[11px] text-neutral-300">
+                        {reuploadBankInfo.bank}:{' '}
+                        <span className="font-mono font-bold text-emerald-400">{reuploadBankInfo.number}</span>{' '}
+                        (a.n. {reuploadBankInfo.holder})
+                      </div>
+                      <input
+                        type="text"
+                        value={reuploadSenderAccount}
+                        onChange={(e) => setReuploadSenderAccount(e.target.value)}
+                        placeholder="Nama pengirim rekening (opsional)"
+                        className="w-full min-h-[38px] px-3 py-1.5 bg-neutral-900 border border-neutral-800 rounded-xl text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-emerald-500"
+                      />
+                    </div>
 
                     {reuploadProof && (
                       <img

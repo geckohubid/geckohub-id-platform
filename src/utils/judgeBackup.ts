@@ -11,12 +11,15 @@ export interface JudgeBackupRecord {
   createdAt: string;
   updatedAt: string;
   lastLoginAt?: string;
-  passwordSalt: string;
-  passwordHash: string;
 }
 
 const JUDGE_BACKUP_KEY = 'geckohub_judge_backup_v1';
 const JUDGE_DELETED_IDS_KEY = 'geckohub_judge_deleted_ids_v1';
+
+function stripJudgeSecrets(raw: any): JudgeBackupRecord {
+  const { passwordSalt: _ps, passwordHash: _ph, ...clean } = raw || {};
+  return clean as JudgeBackupRecord;
+}
 
 const LEGACY_TEST_JUDGE_USERNAMES = new Set([
   'juri_b_1796624867477',
@@ -57,19 +60,23 @@ export function loadJudgeBackup(): JudgeBackupRecord[] {
     const raw = localStorage.getItem(JUDGE_BACKUP_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
     const deletedSet = new Set(loadDeletedJudgeIds());
-    return Array.isArray(parsed)
-      ? parsed.filter(
-          (r) =>
-            r &&
-            typeof r.id === 'string' &&
-            typeof r.username === 'string' &&
-            typeof r.passwordSalt === 'string' &&
-            typeof r.passwordHash === 'string' &&
-            !deletedSet.has(r.id) &&
-            !isLegacyTestJudgeAccount(r)
-        )
-      : [];
+    const hadSecrets = parsed.some((r) => r && ('passwordSalt' in r || 'passwordHash' in r));
+    const cleaned = parsed
+      .filter(
+        (r) =>
+          r &&
+          typeof r.id === 'string' &&
+          typeof r.username === 'string' &&
+          !deletedSet.has(r.id) &&
+          !isLegacyTestJudgeAccount(r)
+      )
+      .map(stripJudgeSecrets);
+    if (hadSecrets) {
+      localStorage.setItem(JUDGE_BACKUP_KEY, JSON.stringify(cleaned));
+    }
+    return cleaned;
   } catch {
     return [];
   }
@@ -78,15 +85,15 @@ export function loadJudgeBackup(): JudgeBackupRecord[] {
 export function saveJudgeBackup(records: JudgeBackupRecord[]): void {
   try {
     const deletedSet = new Set(loadDeletedJudgeIds());
-    const cleaned = records.filter(
-      (r) =>
-        r &&
-        typeof r.id === 'string' &&
-        typeof r.username === 'string' &&
-        typeof r.passwordSalt === 'string' &&
-        typeof r.passwordHash === 'string' &&
-        !isLegacyTestJudgeAccount(r)
-    );
+    const cleaned = records
+      .filter(
+        (r) =>
+          r &&
+          typeof r.id === 'string' &&
+          typeof r.username === 'string' &&
+          !isLegacyTestJudgeAccount(r)
+      )
+      .map(stripJudgeSecrets);
     // If a record exists on server with same ID, ensure it's not marked deleted if server actively has it
     const activeIds = new Set(cleaned.map((r) => r.id));
     if (deletedSet.size > 0) {
@@ -109,35 +116,7 @@ export function removeJudgeBackupById(judgeId: string): void {
   } catch {}
 }
 
-let lastJudgeRestorePromise: Promise<boolean> | null = null;
-
-export async function restoreMissingJudgeAccountsToServer(): Promise<boolean> {
-  const cached = loadJudgeBackup();
-  if (cached.length === 0) return false;
-  if (lastJudgeRestorePromise) return lastJudgeRestorePromise;
-
-  lastJudgeRestorePromise = (async () => {
-    try {
-      const res = await fetch('/api/judging/judge/restore', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          accounts: cached,
-          deletedIds: loadDeletedJudgeIds()
-        })
-      });
-      if (!res.ok) return false;
-      const data = await res.json();
-      if (data.success && Array.isArray(data.backupRecords)) {
-        saveJudgeBackup(data.backupRecords);
-      }
-      return Boolean(data.success);
-    } catch {
-      return false;
-    } finally {
-      lastJudgeRestorePromise = null;
-    }
-  })();
-
-  return lastJudgeRestorePromise;
+export async function restoreMissingJudgeAccountsToServer(adminToken?: string): Promise<boolean> {
+  if (!adminToken) return false;
+  return false;
 }

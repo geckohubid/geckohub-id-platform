@@ -1140,11 +1140,9 @@ export const JudgeDashboardView: React.FC<JudgeDashboardViewProps> = ({
                     </span>
                   </div>
                   <div>
-                    <span className="text-neutral-500 block">Peserta / Farm</span>
-                    <span className="text-neutral-200 font-semibold">
-                      {activeEntry.farmName
-                        ? `${activeEntry.farmName} (${activeEntry.participantName})`
-                        : activeEntry.participantName}
+                    <span className="text-neutral-500 block">Kode</span>
+                    <span className="text-emerald-300 font-mono font-bold">
+                      {activeEntry.entryCode || activeEntry.ticketCode || activeEntry.registrationNumber || '-'}
                     </span>
                   </div>
                   <div>

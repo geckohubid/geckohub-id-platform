@@ -65,6 +65,7 @@ export interface JudgingEntry {
   participantName: string;
   farmName?: string;
   registrationNumber?: string;
+  entryCode?: string;
   ticketCode?: string;
   geckoId: string;
   geckoName: string;
@@ -222,6 +223,7 @@ export interface JudgingLeaderboardRow {
   participantName: string;
   farmName?: string;
   registrationNumber?: string;
+  entryCode?: string;
   ticketCode?: string;
   geckoName: string;
   species: string;
