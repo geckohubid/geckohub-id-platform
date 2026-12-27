@@ -11,6 +11,7 @@ import { promisify } from 'util';
 import { INITIAL_USERS } from './src/data/initialUsers';
 import { INITIAL_GECKOS } from './src/data/initialGeckos';
 import { UserAccount } from './src/types/user';
+import { formatIndonesianJoinDate } from './src/utils/formatJoinDate';
 import {
   GeckoCertificate,
   PedigreeAncestorNode,
@@ -81,7 +82,12 @@ import {
   ForumNotification,
   ForumPost,
   ForumReply,
-  ForumReport
+  ForumReport,
+  ScreeningChecklist,
+  ScreeningHistoryEntry,
+  ScreeningJudgingStageStatus,
+  ScreeningQueueRecord,
+  ScreeningStatus
 } from './src/types/forum';
 import {
   JASTIP_ORDER_STATUSES,
@@ -5433,6 +5439,199 @@ function verifyAdminToken(token: string | undefined): { valid: boolean; reason?:
   }
 }
 
+const BREEDER_SESSION_COOKIE = 'geckohub_breeder_session';
+const STAFF_SESSION_COOKIE = 'geckohub_staff_session';
+const BREEDER_SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30; // 30 days
+const STAFF_ADMIN_MAX_AGE_SECONDS = 60 * 60 * 24; // 24 hours
+const STAFF_MEMBER_MAX_AGE_SECONDS = 60 * 60 * 24 * 7; // 7 days
+
+function parseRequestCookies(req: express.Request): Record<string, string> {
+  const header = req.headers.cookie;
+  const out: Record<string, string> = {};
+  if (!header || typeof header !== 'string') return out;
+  for (const part of header.split(';')) {
+    const eqIdx = part.indexOf('=');
+    if (eqIdx <= 0) continue;
+    const key = part.slice(0, eqIdx).trim();
+    const rawVal = part.slice(eqIdx + 1).trim();
+    if (!key) continue;
+    try {
+      out[key] = decodeURIComponent(rawVal);
+    } catch {
+      out[key] = rawVal;
+    }
+  }
+  return out;
+}
+
+function setPersistentSessionCookie(
+  res: express.Response,
+  name: string,
+  value: string,
+  maxAgeSeconds: number
+): void {
+  const safeVal = encodeURIComponent(value);
+  res.append(
+    'Set-Cookie',
+    `${name}=${safeVal}; Path=/; Max-Age=${maxAgeSeconds}; HttpOnly; Secure; SameSite=None; Partitioned`
+  );
+}
+
+function clearPersistentSessionCookie(res: express.Response, name: string): void {
+  res.append(
+    'Set-Cookie',
+    `${name}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned`
+  );
+}
+
+function isTrustedSameOriginMutation(req: express.Request): boolean {
+  const xrw = req.header('x-requested-with');
+  if (xrw && xrw.trim().length > 0) return true;
+  const origin = req.header('origin');
+  const expectedHost = (req.header('x-forwarded-host') || req.header('host') || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  if (!origin || !expectedHost) return false;
+  try {
+    return new URL(origin).host.toLowerCase() === expectedHost;
+  } catch {
+    return false;
+  }
+}
+
+function signBreederSessionToken(userId: string, uniqueCode: string): string {
+  const payload = JSON.stringify({
+    sub: userId,
+    code: uniqueCode.trim().toUpperCase(),
+    role: 'breeder',
+    iat: Date.now(),
+    exp: Date.now() + BREEDER_SESSION_MAX_AGE_SECONDS * 1000
+  });
+  const encoded = Buffer.from(payload).toString('base64url');
+  const sig = crypto.createHmac('sha256', STAFF_SESSION_SECRET).update(encoded).digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+function verifyBreederSessionToken(
+  token: string | undefined
+): { valid: boolean; sub?: string; code?: string } {
+  if (!token || !token.includes('.')) return { valid: false };
+  const [encoded, sig] = token.split('.');
+  const expectedSig = crypto
+    .createHmac('sha256', STAFF_SESSION_SECRET)
+    .update(encoded)
+    .digest('base64url');
+  try {
+    const a = Buffer.from(sig, 'utf-8');
+    const b = Buffer.from(expectedSig, 'utf-8');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return { valid: false };
+    const decoded = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf-8'));
+    if (decoded.role !== 'breeder') return { valid: false };
+    if (typeof decoded.exp === 'number' && decoded.exp < Date.now()) return { valid: false };
+    if (!decoded.sub || !decoded.code) return { valid: false };
+    return { valid: true, sub: String(decoded.sub), code: String(decoded.code).toUpperCase() };
+  } catch {
+    return { valid: false };
+  }
+}
+
+function buildBreederProfileFromCode(rawCode: string): {
+  userId: string;
+  breeder: {
+    name: string;
+    farmName: string;
+    location: string;
+    phone: string;
+    rating: number;
+    dealsCount: number;
+    totalSales?: number;
+    joinDate?: string;
+    createdAt?: string;
+    accountCreatedAt?: string;
+    specialty: string;
+    bio: string;
+    positiveReviewPercent?: number;
+    verified: boolean;
+    uniqueCode: string;
+    avatar?: string;
+  };
+} | null {
+  const clean = String(rawCode || '').trim().toUpperCase();
+  if (!clean) return null;
+
+  const matchedUser = (dbState.users || []).find(
+    (u) => u.uniqueCode && u.uniqueCode.trim().toUpperCase() === clean
+  );
+  if (matchedUser) {
+    const authoritativeCreatedAt = matchedUser.accountCreatedAt || matchedUser.createdAt;
+    const formattedJoinDate =
+      formatIndonesianJoinDate(authoritativeCreatedAt) ||
+      formatIndonesianJoinDate(matchedUser.joinDate) ||
+      matchedUser.joinDate;
+    return {
+      userId: matchedUser.id,
+      breeder: {
+        name: matchedUser.name,
+        farmName: matchedUser.farmName || matchedUser.name,
+        phone: matchedUser.phone,
+        location: matchedUser.location,
+        rating: matchedUser.rating || 0,
+        dealsCount: matchedUser.dealsCount || 0,
+        joinDate: formattedJoinDate || undefined,
+        createdAt: matchedUser.createdAt || authoritativeCreatedAt || undefined,
+        accountCreatedAt: matchedUser.accountCreatedAt || authoritativeCreatedAt || undefined,
+        verified: true,
+        specialty: matchedUser.notes || 'Leopard Gecko & High Morphs',
+        bio: 'Peternakan gecko berfokus pada seleksi genetik indukan berkualitas dan perawatan standar profesional.',
+        uniqueCode: matchedUser.uniqueCode ? matchedUser.uniqueCode.trim().toUpperCase() : clean,
+        avatar: matchedUser.avatar
+      }
+    };
+  }
+
+  // Legacy built-in access code aliases (preserves existing code system without deleting DB accounts)
+  if (clean === 'GH-849201' || clean === 'GH-SPACE') {
+    return {
+      userId: 'usr-space-gecko',
+      breeder: {
+        name: 'Rian Prakoso',
+        farmName: 'Space Gecko',
+        location: 'Malang, Jawa Timur',
+        phone: '081234567890',
+        rating: 0,
+        dealsCount: 0,
+        verified: true,
+        specialty: 'Pure Black Night & High Morphs',
+        bio: 'Peternakan gecko berfokus pada seleksi genetik indukan berkualitas dan perawatan standar profesional.',
+        uniqueCode: 'GH-849201'
+      }
+    };
+  }
+
+  if (clean === 'GH-784291' || clean === 'GH-OMAH') {
+    return {
+      userId: 'usr-omah-reptile',
+      breeder: {
+        name: 'Rian Gecko Farm',
+        farmName: 'Omah Reptile Malang',
+        location: 'Malang, Jawa Timur',
+        phone: '081234567890',
+        rating: 0,
+        dealsCount: 0,
+        verified: true,
+        specialty: 'Pure Black Night & High Melanistic Specialist',
+        bio: 'Breeder berpengalaman 6+ tahun berfokus pada seleksi genetik Black Night kualitas kontes dan indukan prospek.',
+        positiveReviewPercent: 99,
+        joinDate: 'Maret 2022',
+        uniqueCode: 'GH-784291'
+      }
+    };
+  }
+
+  return null;
+}
+
 function extractAdminToken(req: express.Request): string | undefined {
   const headerToken = req.header('x-admin-token');
   if (headerToken) return headerToken.trim();
@@ -5504,7 +5703,16 @@ function getEffectiveCommitteeCheckOutPermission(acc: CommitteeAccountRecord): b
 
 function getEffectiveCommitteeJudgingPermission(acc: CommitteeAccountRecord): boolean {
   if (typeof acc.canValidateJudging === 'boolean') return acc.canValidateJudging;
-  return acc.roleTitle !== 'Verifikator Pembayaran' && acc.roleTitle !== 'Rekap Peserta';
+  return (
+    acc.roleTitle !== 'Verifikator Pembayaran' &&
+    acc.roleTitle !== 'Rekap Peserta' &&
+    acc.roleTitle !== 'Grading & Screening'
+  );
+}
+
+function getEffectiveCommitteeScreeningPermission(acc: CommitteeAccountRecord): boolean {
+  if (typeof acc.canValidateScreening === 'boolean') return acc.canValidateScreening;
+  return acc.roleTitle === 'Grading & Screening' || acc.roleTitle === 'Ketua Pelaksana';
 }
 
 function sanitizeCommitteeAccount(acc: CommitteeAccountRecord): CommitteeAccount {
@@ -5513,7 +5721,8 @@ function sanitizeCommitteeAccount(acc: CommitteeAccountRecord): CommitteeAccount
     ...clean,
     canCheckIn: getEffectiveCommitteeCheckInPermission(acc),
     canCheckOut: getEffectiveCommitteeCheckOutPermission(acc),
-    canValidateJudging: getEffectiveCommitteeJudgingPermission(acc)
+    canValidateJudging: getEffectiveCommitteeJudgingPermission(acc),
+    canValidateScreening: getEffectiveCommitteeScreeningPermission(acc)
   };
 }
 
@@ -5636,6 +5845,20 @@ function canActorCheckOut(
   return actor.account.isActive && getEffectiveCommitteeCheckOutPermission(actor.account);
 }
 
+function canActorValidateScreening(
+  actor: Extract<ResolvedAuthActor, { role: 'admin' | 'panitia' }>
+): boolean {
+  if (actor.role === 'admin') return true;
+  return actor.account.isActive && getEffectiveCommitteeScreeningPermission(actor.account);
+}
+
+function canActorValidateJudging(
+  actor: Extract<ResolvedAuthActor, { role: 'admin' | 'panitia' }>
+): boolean {
+  if (actor.role === 'admin') return true;
+  return actor.account.isActive && getEffectiveCommitteeJudgingPermission(actor.account);
+}
+
 const activeAttendanceLocks = new Set<string>();
 
 function appendCommitteeAuditLog(entry: {
@@ -5752,20 +5975,207 @@ function requireAdminOrCommittee(req: express.Request, res: express.Response, ne
   return next();
 }
 
+function requireAdminOrScreeningCommittee(
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction
+) {
+  return requireAdminOrCommittee(req, res, () => {
+    const actor = (req as any).authActor as Extract<ResolvedAuthActor, { role: 'admin' | 'panitia' }>;
+    if (!canActorValidateScreening(actor)) {
+      return res.status(403).json({
+        success: false,
+        error:
+          'Akses ditolak: Anda tidak memiliki izin Validasi Screening Hewan. Hubungi Admin Utama untuk mengaktifkan hak akses Grading & Screening.'
+      });
+    }
+    return next();
+  });
+}
+
+const SCREENING_STATUS_LABELS: Record<ScreeningStatus, string> = {
+  pending_screening: 'Menunggu Screening',
+  passed: 'Lolos Screening',
+  needs_revision: 'Perlu Perbaikan Foto',
+  failed: 'Tidak Lolos Screening'
+};
+
+function normalizeScreeningStatus(raw: unknown): ScreeningStatus {
+  if (raw === 'passed' || raw === 'needs_revision' || raw === 'failed' || raw === 'pending_screening') {
+    return raw;
+  }
+  return 'pending_screening';
+}
+
+function isParticipantReadyForTicketIssuance(participant: ForumEventParticipant): boolean {
+  if (participant.paymentStatus !== 'paid') return false;
+  const geckos = Array.isArray(participant.geckos) ? participant.geckos : [];
+  if (geckos.length === 0) return true;
+  // E-Ticket hanya diterbitkan setelah seluruh hewan peserta Lolos Screening
+  return geckos.every((g) => g.screeningStatus === 'passed');
+}
+
+function resolveJudgingStatusForGecko(
+  postId: string,
+  participantUserId: string,
+  geckoId: string
+): { status: ScreeningJudgingStageStatus; label: string } {
+  const wf = dbState.judgingWorkflows?.[postId];
+  const entry = (dbState.judgingEntries || []).find(
+    (e) =>
+      e.eventId === postId &&
+      e.participantUserId === participantUserId &&
+      e.geckoId === geckoId
+  );
+  if (!entry) {
+    return { status: 'waiting', label: 'Menunggu Penilaian' };
+  }
+  const entryScores = (dbState.judgingScores || []).filter(
+    (s) => s.eventId === postId && s.entryId === entry.id
+  );
+  if (
+    wf?.winnersRatified ||
+    wf?.status === 'admin_approved' ||
+    entryScores.some((s) => s.status === 'admin_approved')
+  ) {
+    return { status: 'ratified', label: 'Hasil Disahkan' };
+  }
+  if (
+    wf?.status === 'submitted_to_admin' ||
+    entryScores.some((s) => s.status === 'panitia_approved')
+  ) {
+    return { status: 'pending_validation', label: 'Menunggu Validasi Hasil' };
+  }
+  if (entryScores.some((s) => s.status === 'submitted' || s.status === 'locked')) {
+    return { status: 'scored', label: 'Selesai Dinilai' };
+  }
+  if (entryScores.some((s) => s.status === 'draft' || s.status === 'revision_requested')) {
+    return { status: 'in_progress', label: 'Sedang Dinilai' };
+  }
+  return { status: 'waiting', label: 'Menunggu Penilaian' };
+}
+
+function buildScreeningQueueRecordsForPosts(posts: ForumPost[]): ScreeningQueueRecord[] {
+  const records: ScreeningQueueRecord[] = [];
+  for (const post of posts) {
+    const eventClasses =
+      Array.isArray(post.eventClasses) && post.eventClasses.length > 0
+        ? post.eventClasses
+        : DEFAULT_REGISTRATION_EVENT_CLASSES;
+    const participants = Array.isArray(post.eventParticipants) ? post.eventParticipants : [];
+    for (const p of participants) {
+      const paymentStatus = p.paymentStatus || 'unpaid';
+      const registrationId =
+        p.registrationNumber ||
+        `REG-${String(post.id).slice(-6).toUpperCase()}-${String(p.userId).slice(-6).toUpperCase()}`;
+      const geckos = Array.isArray(p.geckos) ? p.geckos : [];
+      for (let idx = 0; idx < geckos.length; idx++) {
+        const g = geckos[idx];
+        const geckoId = String(g.id || `gentry-${p.userId}-${idx}`);
+        const screeningStatus = normalizeScreeningStatus(g.screeningStatus);
+        const judgingInfo = resolveJudgingStatusForGecko(post.id, p.userId, geckoId);
+        records.push({
+          postId: post.id,
+          eventTitle: post.title,
+          eventDate: post.eventDate,
+          eventLocation: post.eventLocation,
+          eventClasses,
+          registrationId,
+          registrationNumber: p.registrationNumber,
+          participantUserId: p.userId,
+          participantName: p.userName,
+          farmName: p.farmName,
+          phone: p.phone,
+          city: p.city,
+          registeredAt: p.registeredAt,
+          geckoId,
+          entryCode: g.entryCode,
+          geckoName: g.geckoName,
+          species: g.species,
+          morph: g.morph,
+          sex: g.sex,
+          weight: g.weight,
+          age: g.age,
+          eventClass: g.eventClass,
+          participantNote: g.participantNote,
+          photoUrl: g.photoUrl,
+          photoTopUrl: g.photoTopUrl,
+          photoSideUrl: g.photoSideUrl,
+          photoFrontUrl: g.photoFrontUrl,
+          paymentStatus,
+          paymentVerifiedAt: p.paymentVerifiedAt,
+          paymentVerifiedBy: p.paymentVerifiedBy,
+          screeningStatus,
+          screeningNote: g.screeningNote,
+          screeningChecklist: g.screeningChecklist,
+          screeningUpdatedAt: g.screeningUpdatedAt,
+          screeningUpdatedBy: g.screeningUpdatedBy,
+          screeningRevisionDeadline: g.screeningRevisionDeadline,
+          screeningHistory: Array.isArray(g.screeningHistory) ? g.screeningHistory : [],
+          judgingStatus: judgingInfo.status,
+          judgingLabel: judgingInfo.label,
+          ticketCode: p.ticketCode,
+          checkInStatus: p.checkInStatus || 'not_checked_in'
+        });
+      }
+    }
+  }
+  records.sort(
+    (a, b) => new Date(b.registeredAt).getTime() - new Date(a.registeredAt).getTime()
+  );
+  return records;
+}
+
+function isGeckoEligibleForJudging(postId: string, participantUserId: string, geckoId: string): boolean {
+  const post = (dbState.forumPosts || []).find((p) => p.id === postId && p.category === 'event');
+  if (!post) return true;
+  const participant = (post.eventParticipants || []).find((p) => p.userId === participantUserId);
+  if (!participant) return true;
+  const gecko = (participant.geckos || []).find((g) => g.id === geckoId);
+  if (!gecko) return true;
+  if (gecko.screeningStatus === 'passed') return true;
+  if (
+    gecko.screeningStatus === 'pending_screening' ||
+    gecko.screeningStatus === 'needs_revision' ||
+    gecko.screeningStatus === 'failed'
+  ) {
+    return false;
+  }
+  // Legacy entries created before screening field existed: allow only if already checked-in or scored
+  if (participant.checkInStatus === 'checked_in' || participant.checkInStatus === 'checked_out') {
+    return true;
+  }
+  const hasExistingScore = (dbState.judgingScores || []).some(
+    (s) =>
+      s.eventId === postId &&
+      (dbState.judgingEntries || []).some(
+        (e) =>
+          e.id === s.entryId &&
+          e.participantUserId === participantUserId &&
+          e.geckoId === geckoId
+      )
+  );
+  return hasExistingScore;
+}
+
 // 0. Verifikasi Sesi Role Petugas (Admin Utama / Panitia / Juri) secara otoritatif di backend
 app.get('/api/staff/session', (req, res) => {
-  const adminTok = extractAdminToken(req);
+  const cookies = parseRequestCookies(req);
+  const staffCookieTok = cookies[STAFF_SESSION_COOKIE];
+
+  const adminTok = extractAdminToken(req) || staffCookieTok;
   if (adminTok && verifyAdminToken(adminTok).valid) {
     return res.json({
       success: true,
       authenticated: true,
       role: 'admin',
+      token: adminTok,
       label: 'Admin Utama',
       actorName: 'Admin Utama'
     });
   }
 
-  const commTok = extractCommitteeToken(req);
+  const commTok = extractCommitteeToken(req) || staffCookieTok;
   if (commTok) {
     const check = verifyCommitteeToken(commTok);
     if (check.valid && check.committeeId) {
@@ -5775,6 +6185,7 @@ app.get('/api/staff/session', (req, res) => {
           success: true,
           authenticated: true,
           role: 'panitia',
+          token: commTok,
           label: 'Panitia',
           actorName: account.name,
           account: sanitizeCommitteeAccount(account)
@@ -5783,7 +6194,7 @@ app.get('/api/staff/session', (req, res) => {
     }
   }
 
-  const judgeTok = extractJudgeToken(req);
+  const judgeTok = extractJudgeToken(req) || staffCookieTok;
   if (judgeTok) {
     const check = verifyJudgeToken(judgeTok);
     if (check.valid && check.judgeId) {
@@ -5793,6 +6204,7 @@ app.get('/api/staff/session', (req, res) => {
           success: true,
           authenticated: true,
           role: 'judge',
+          token: judgeTok,
           label: 'Juri',
           actorName: judge.name,
           account: sanitizeJudgeAccount(judge)
@@ -5808,6 +6220,170 @@ app.get('/api/staff/session', (req, res) => {
   });
 });
 
+// 0b. Logout Staff Session (hapus cookie HttpOnly)
+app.post('/api/staff/logout', (req, res) => {
+  if (!isTrustedSameOriginMutation(req)) {
+    return res.status(403).json({ success: false, error: 'Permintaan tidak valid.' });
+  }
+  clearPersistentSessionCookie(res, STAFF_SESSION_COOKIE);
+  return res.json({ success: true });
+});
+
+// 0c. Breeder Persistent Session — Check Active Session
+app.get('/api/breeder/session', (req, res) => {
+  const cookies = parseRequestCookies(req);
+  const check = verifyBreederSessionToken(cookies[BREEDER_SESSION_COOKIE]);
+  if (!check.valid || !check.code) {
+    if (cookies[BREEDER_SESSION_COOKIE]) {
+      clearPersistentSessionCookie(res, BREEDER_SESSION_COOKIE);
+    }
+    return res.json({
+      success: true,
+      authenticated: false,
+      breeder: null
+    });
+  }
+  const resolved = buildBreederProfileFromCode(check.code);
+  if (!resolved) {
+    clearPersistentSessionCookie(res, BREEDER_SESSION_COOKIE);
+    return res.json({
+      success: true,
+      authenticated: false,
+      breeder: null
+    });
+  }
+  return res.json({
+    success: true,
+    authenticated: true,
+    breeder: resolved.breeder
+  });
+});
+
+// 0d. Breeder Persistent Session — Login dengan Kode Unik
+app.post('/api/breeder/auth', (req, res) => {
+  const rawCode = String(req.body?.code || '').trim().toUpperCase();
+  if (!rawCode) {
+    return res.status(400).json({ success: false, error: 'Kode akun wajib diisi.' });
+  }
+  const resolved = buildBreederProfileFromCode(rawCode);
+  if (!resolved) {
+    return res.status(401).json({
+      success: false,
+      error: 'Kode akun tidak ditemukan. Pastikan format kode benar (contoh: GH-XXXXXX).'
+    });
+  }
+  const sessionToken = signBreederSessionToken(resolved.userId, resolved.breeder.uniqueCode);
+  setPersistentSessionCookie(
+    res,
+    BREEDER_SESSION_COOKIE,
+    sessionToken,
+    BREEDER_SESSION_MAX_AGE_SECONDS
+  );
+  return res.json({
+    success: true,
+    breeder: resolved.breeder
+  });
+});
+
+// 0e. Breeder Persistent Session — Register Akun Breeder Baru & langsung aktifkan sesi
+app.post('/api/breeder/register', (req, res) => {
+  const body = req.body || {};
+  const name = String(body.name || '').trim();
+  const farmName = String(body.farmName || '').trim();
+  const phone = String(body.phone || '').trim();
+  const location = String(body.location || '').trim();
+  const specialty = String(body.specialty || '').trim();
+  const bio = String(body.bio || '').trim();
+  const rawCode = String(body.uniqueCode || '').trim().toUpperCase();
+  if (!name || !farmName || !phone || !/^GH-[A-Z0-9]{4,12}$/.test(rawCode)) {
+    return res.status(400).json({
+      success: false,
+      error: 'Data pendaftaran breeder tidak lengkap atau format kode tidak valid.'
+    });
+  }
+  if (!Array.isArray(dbState.users)) dbState.users = [];
+  let user = dbState.users.find(
+    (u) => u.uniqueCode && u.uniqueCode.trim().toUpperCase() === rawCode
+  );
+  if (!user) {
+    const nowIso = new Date().toISOString();
+    const formattedJoinDate =
+      formatIndonesianJoinDate(nowIso) ||
+      new Date(nowIso).toLocaleDateString('id-ID', {
+        timeZone: 'Asia/Jakarta',
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric'
+      });
+    user = {
+      id: `breeder-${Date.now()}`,
+      name,
+      username: farmName.toLowerCase().replace(/[^a-z0-9]/g, '_'),
+      email: `${farmName.toLowerCase().replace(/[^a-z0-9]/g, '')}@geckohub.breeder`,
+      phone,
+      role: 'Breeder',
+      farmName,
+      location,
+      joinDate: formattedJoinDate,
+      createdAt: nowIso,
+      accountCreatedAt: nowIso,
+      dealsCount: 0,
+      rating: 0,
+      isBlacklisted: false,
+      notes: specialty || 'Breeder terverifikasi resmi GeckoHub.',
+      uniqueCode: rawCode
+    };
+    dbState.users.unshift(user);
+    saveDb(dbState);
+    flushDbSync();
+  }
+  const authoritativeCreatedAt = user.accountCreatedAt || user.createdAt;
+  const resolvedJoinDate =
+    formatIndonesianJoinDate(authoritativeCreatedAt) ||
+    formatIndonesianJoinDate(user.joinDate) ||
+    user.joinDate;
+  const sessionToken = signBreederSessionToken(user.id, rawCode);
+  setPersistentSessionCookie(
+    res,
+    BREEDER_SESSION_COOKIE,
+    sessionToken,
+    BREEDER_SESSION_MAX_AGE_SECONDS
+  );
+  return res.json({
+    success: true,
+    user,
+    breeder: {
+      name: user.name || name,
+      farmName: user.farmName || farmName,
+      location: user.location || location,
+      phone: user.phone || phone,
+      rating: user.rating || 0,
+      dealsCount: user.dealsCount || 0,
+      totalSales: 0,
+      joinDate: resolvedJoinDate || undefined,
+      createdAt: user.createdAt || authoritativeCreatedAt || undefined,
+      accountCreatedAt: user.accountCreatedAt || authoritativeCreatedAt || undefined,
+      specialty,
+      bio,
+      positiveReviewPercent: 0,
+      verified: true,
+      uniqueCode: rawCode,
+      instagram: body.instagram ? String(body.instagram).trim() : undefined,
+      youtube: body.youtube ? String(body.youtube).trim() : undefined,
+      tiktok: body.tiktok ? String(body.tiktok).trim() : undefined
+    }
+  });
+});
+
+// 0f. Breeder Persistent Session — Logout
+app.post('/api/breeder/logout', (req, res) => {
+  if (!isTrustedSameOriginMutation(req)) {
+    return res.status(403).json({ success: false, error: 'Permintaan tidak valid.' });
+  }
+  clearPersistentSessionCookie(res, BREEDER_SESSION_COOKIE);
+  return res.json({ success: true });
+});
+
 // 1. Admin Auth via 8-digit PIN
 app.post('/api/admin/auth', (req, res) => {
   const pin = String(req.body?.pin || '').trim();
@@ -5818,6 +6394,7 @@ app.post('/api/admin/auth', (req, res) => {
     return res.status(401).json({ success: false, error: 'PIN Admin salah.' });
   }
   const token = signAdminToken('usr-admin-1');
+  setPersistentSessionCookie(res, STAFF_SESSION_COOKIE, token, STAFF_ADMIN_MAX_AGE_SECONDS);
   return res.json({
     success: true,
     role: 'admin',
@@ -5872,6 +6449,9 @@ app.post('/api/bootstrap', (req, res) => {
         farmName: u.farmName || existing.farmName,
         phone: u.phone || existing.phone,
         location: u.location || existing.location,
+        joinDate: existing.joinDate || u.joinDate,
+        createdAt: existing.createdAt || u.createdAt,
+        accountCreatedAt: existing.accountCreatedAt || u.accountCreatedAt,
         rating: typeof u.rating === 'number' ? u.rating : existing.rating,
         isBlacklisted: resolvedIsBlacklisted,
         blacklistReason: hasServerBlacklistRecord
@@ -10723,22 +11303,52 @@ app.post('/api/forum/posts/:postId/register', (req, res) => {
   }
 
   const rawGeckos = Array.isArray(geckos) ? geckos : [];
+  const registrationNowIso = new Date().toISOString();
+  const registrationWib = formatWibDateTime(registrationNowIso);
+  const saveOptionalAnglePhoto = (raw: unknown, prefix: string): string | undefined => {
+    if (typeof raw !== 'string' || !raw.trim()) return undefined;
+    return (
+      saveForumImageToStorage(raw, prefix) ||
+      (raw.startsWith('data:image/') ? raw : undefined)
+    );
+  };
   const validGeckos: ForumEventGeckoEntry[] = rawGeckos
-    .map((g: any, idx: number): ForumEventGeckoEntry => ({
-      id: String(g?.id || `gentry-${Date.now()}-${idx}`),
-      geckoName: String(g?.geckoName || '').trim(),
-      species: String(g?.species || 'Leopard Gecko').trim(),
-      morph: String(g?.morph || '').trim(),
-      sex: String(g?.sex || 'Unsexed').trim(),
-      weight: g?.weight ? String(g.weight).trim() : undefined,
-      age: g?.age ? String(g.age).trim() : undefined,
-      eventClass: String(g?.eventClass || 'Open Class').trim(),
-      photoUrl:
-        typeof g?.photoUrl === 'string' && g.photoUrl.trim()
-          ? saveForumImageToStorage(g.photoUrl, `evt-gecko-${cleanUserId}`) ||
-            (g.photoUrl.startsWith('data:image/') ? g.photoUrl : undefined)
-          : undefined
-    }))
+    .map((g: any, idx: number): ForumEventGeckoEntry => {
+      const savedMain = saveOptionalAnglePhoto(g?.photoUrl, `evt-gecko-${cleanUserId}`);
+      const savedTop = saveOptionalAnglePhoto(g?.photoTopUrl, `evt-scr-top-${cleanUserId}`);
+      const savedSide = saveOptionalAnglePhoto(g?.photoSideUrl, `evt-scr-side-${cleanUserId}`);
+      const savedFront = saveOptionalAnglePhoto(g?.photoFrontUrl, `evt-scr-front-${cleanUserId}`);
+      const fallbackMain = savedMain || savedTop || savedSide || savedFront;
+      return {
+        id: String(g?.id || `gentry-${Date.now()}-${idx}`),
+        geckoName: String(g?.geckoName || '').trim(),
+        species: String(g?.species || 'Leopard Gecko').trim(),
+        morph: String(g?.morph || '').trim(),
+        sex: String(g?.sex || 'Unsexed').trim(),
+        weight: g?.weight ? String(g.weight).trim() : undefined,
+        age: g?.age ? String(g.age).trim() : undefined,
+        eventClass: String(g?.eventClass || 'Open Class').trim(),
+        photoUrl: fallbackMain,
+        photoTopUrl: savedTop,
+        photoSideUrl: savedSide,
+        photoFrontUrl: savedFront,
+        participantNote: g?.participantNote ? String(g.participantNote).trim().slice(0, 800) : undefined,
+        screeningStatus: 'pending_screening',
+        screeningHistory: [
+          {
+            id: `scrh-${Date.now()}-${idx}-${crypto.randomBytes(2).toString('hex')}`,
+            actorRole: 'participant',
+            actorId: cleanUserId,
+            actorName: farmName ? String(farmName).trim() : cleanUserName,
+            action: 'initial_registration',
+            newStatus: 'pending_screening',
+            note: 'Pendaftaran hewan otomatis masuk antrian Screening.',
+            createdAt: registrationNowIso,
+            timestampWib: registrationWib
+          }
+        ]
+      };
+    })
     .filter((g) => g.geckoName && g.morph && g.eventClass);
 
   if (validGeckos.length === 0) {
@@ -11005,6 +11615,13 @@ app.post('/api/admin/event-payments/:postId/:participantUserId/verify', requireA
     });
   }
 
+  if (actor.role === 'panitia' && actor.account.roleTitle === 'Grading & Screening') {
+    return res.status(403).json({
+      success: false,
+      error: 'Akses ditolak: Panitia Grading & Screening tidak memiliki wewenang mengubah status pembayaran.'
+    });
+  }
+
   if (action !== 'approve' && action !== 'reject') {
     return res.status(400).json({ success: false, error: 'Aksi verifikasi harus approve atau reject.' });
   }
@@ -11048,15 +11665,24 @@ app.post('/api/admin/event-payments/:postId/:participantUserId/verify', requireA
     participant.paymentRejectionReason = undefined;
     participant.registrationNumber = registrationNumber;
     participant.checkInStatus = participant.checkInStatus || 'not_checked_in';
-    issueAndSyncParticipantTicketCodes(post, participant, resolveRequestOrigin(req));
-    const ticketCode = participant.ticketCode || '';
+
+    const screeningPassedAll = isParticipantReadyForTicketIssuance(participant);
+    let ticketCode = '';
+    if (screeningPassedAll) {
+      issueAndSyncParticipantTicketCodes(post, participant, resolveRequestOrigin(req));
+      ticketCode = participant.ticketCode || '';
+    }
     post.updatedAt = nowIso;
 
     pushForumNotification(
       post.id,
       'event',
-      'Pembayaran Disetujui & Tiket Terbit',
-      `Pembayaran ${participantDisplay} untuk "${post.title}" telah Lunas (${verifierLabel}). No. Reg: ${registrationNumber} (${ticketCode}).`,
+      screeningPassedAll
+        ? 'Pembayaran Disetujui & Tiket Terbit'
+        : 'Pembayaran Valid — Menunggu Lolos Screening',
+      screeningPassedAll
+        ? `Pembayaran ${participantDisplay} untuk "${post.title}" telah Lunas (${verifierLabel}). No. Reg: ${registrationNumber} (${ticketCode}).`
+        : `Pembayaran ${participantDisplay} untuk "${post.title}" Valid (${verifierLabel}). E-Ticket akan diterbitkan otomatis setelah seluruh hewan dinyatakan Lolos Screening oleh Panitia Grading.`,
       verifierLabel,
       'event_reminder'
     );
@@ -11068,8 +11694,14 @@ app.post('/api/admin/event-payments/:postId/:participantUserId/verify', requireA
       action: 'payment_approved',
       postId: post.id,
       eventTitle: post.title,
+      registrationNumber,
+      ticketCode: ticketCode || undefined,
       targetParticipantName: participantDisplay,
-      details: `Menyetujui pembayaran peserta ${participantDisplay} (Rp ${Number(participant.totalAmount || 0).toLocaleString('id-ID')}) dan menerbitkan tiket ${ticketCode} / ${registrationNumber}.`
+      previousStatus: 'MENUNGGU VERIFIKASI',
+      newStatus: screeningPassedAll ? 'PEMBAYARAN VALID & TIKET TERBIT' : 'PEMBAYARAN VALID (MENUNGGU SCREENING)',
+      details: screeningPassedAll
+        ? `Menyetujui pembayaran peserta ${participantDisplay} (Rp ${Number(participant.totalAmount || 0).toLocaleString('id-ID')}) dan menerbitkan tiket ${ticketCode} / ${registrationNumber}.`
+        : `Menyetujui pembayaran peserta ${participantDisplay} (Rp ${Number(participant.totalAmount || 0).toLocaleString('id-ID')}). No. Reg: ${registrationNumber}. E-Ticket menunggu status Lolos Screening.`
     });
 
     saveForumEventsBackupSync(dbState.forumPosts);
@@ -11077,6 +11709,7 @@ app.post('/api/admin/event-payments/:postId/:participantUserId/verify', requireA
     flushDbSync();
     return res.json({
       success: true,
+      awaitingScreening: !screeningPassedAll,
       participant,
       post
     });
@@ -11971,6 +12604,12 @@ app.post('/api/committee/auth', (req, res) => {
   saveDb(dbState);
 
   const committeeToken = signCommitteeToken(account.id, account.username);
+  setPersistentSessionCookie(
+    res,
+    STAFF_SESSION_COOKIE,
+    committeeToken,
+    STAFF_MEMBER_MAX_AGE_SECONDS
+  );
   return res.json({
     success: true,
     role: 'panitia',
@@ -12098,15 +12737,24 @@ app.post('/api/committee/accounts', requireAdmin, (req, res) => {
   const phone = String(req.body?.phone || '').trim();
   const email = String(req.body?.email || '').trim();
   const roleTitle = String(req.body?.roleTitle || 'Ketua Pelaksana').trim() || 'Ketua Pelaksana';
-  const canCheckIn = typeof req.body?.canCheckIn === 'boolean' ? req.body.canCheckIn : true;
+  const canCheckIn =
+    typeof req.body?.canCheckIn === 'boolean'
+      ? req.body.canCheckIn
+      : roleTitle !== 'Grading & Screening';
   const canCheckOut =
     typeof req.body?.canCheckOut === 'boolean'
       ? req.body.canCheckOut
-      : roleTitle !== 'Verifikator Pembayaran';
+      : roleTitle !== 'Verifikator Pembayaran' && roleTitle !== 'Grading & Screening';
   const canValidateJudging =
     typeof req.body?.canValidateJudging === 'boolean'
       ? req.body.canValidateJudging
-      : roleTitle !== 'Verifikator Pembayaran' && roleTitle !== 'Rekap Peserta';
+      : roleTitle !== 'Verifikator Pembayaran' &&
+        roleTitle !== 'Rekap Peserta' &&
+        roleTitle !== 'Grading & Screening';
+  const canValidateScreening =
+    typeof req.body?.canValidateScreening === 'boolean'
+      ? req.body.canValidateScreening
+      : roleTitle === 'Grading & Screening' || roleTitle === 'Ketua Pelaksana';
   const rawAssigned = Array.isArray(req.body?.assignedEventIds) ? req.body.assignedEventIds : [];
 
   if (!name || !username || !phone) {
@@ -12150,6 +12798,7 @@ app.post('/api/committee/accounts', requireAdmin, (req, res) => {
     canCheckIn,
     canCheckOut,
     canValidateJudging,
+    canValidateScreening,
     assignedEventIds,
     createdAt: nowIso,
     updatedAt: nowIso,
@@ -12183,7 +12832,7 @@ app.patch('/api/committee/accounts/:committeeId', requireAdmin, (req, res) => {
     return res.status(404).json({ success: false, error: 'Akun panitia tidak ditemukan.' });
   }
 
-  const { name, username, phone, email, roleTitle, password, isActive, canCheckIn, canCheckOut, canValidateJudging, assignedEventIds } = req.body || {};
+  const { name, username, phone, email, roleTitle, password, isActive, canCheckIn, canCheckOut, canValidateJudging, canValidateScreening, assignedEventIds } = req.body || {};
 
   if (typeof name === 'string' && name.trim()) {
     account.name = name.trim();
@@ -12221,6 +12870,9 @@ app.patch('/api/committee/accounts/:committeeId', requireAdmin, (req, res) => {
   }
   if (typeof canValidateJudging === 'boolean') {
     account.canValidateJudging = canValidateJudging;
+  }
+  if (typeof canValidateScreening === 'boolean') {
+    account.canValidateScreening = canValidateScreening;
   }
   if (typeof password === 'string' && password.trim()) {
     if (password.trim().length < 6) {
@@ -12337,6 +12989,521 @@ app.get('/api/committee/me/dashboard', requireAdminOrCommittee, (req, res) => {
     role: actor.role,
     account: actor.role === 'panitia' ? sanitizeCommitteeAccount(actor.account) : null,
     events: scopedEvents
+  });
+});
+
+// =========================================================================
+// H-1. GRADING & SCREENING DASHBOARD API (Strict Backend RBAC & Audit Logs)
+// =========================================================================
+app.get('/api/screening/dashboard', requireAdminOrScreeningCommittee, (req, res) => {
+  const actor = (req as any).authActor as Extract<ResolvedAuthActor, { role: 'admin' | 'panitia' }>;
+  const eventIdParam = typeof req.query.eventId === 'string' ? req.query.eventId.trim() : '';
+  const searchParam = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
+  const classParam = typeof req.query.eventClass === 'string' ? req.query.eventClass.trim() : '';
+  const statusParam = typeof req.query.status === 'string' ? req.query.status.trim() : '';
+
+  const allEventPosts = (dbState.forumPosts || []).filter((p) => p.category === 'event');
+  const scopedEvents =
+    actor.role === 'admin'
+      ? allEventPosts
+      : allEventPosts.filter((p) => actor.account.assignedEventIds.includes(p.id));
+  const allowedEventIds = new Set(scopedEvents.map((e) => e.id));
+
+  if (eventIdParam && eventIdParam !== 'all' && !allowedEventIds.has(eventIdParam)) {
+    return res.status(403).json({
+      success: false,
+      error: 'Akses ditolak: Anda tidak ditugaskan pada event ini.'
+    });
+  }
+
+  const targetEvents =
+    eventIdParam && eventIdParam !== 'all'
+      ? scopedEvents.filter((e) => e.id === eventIdParam)
+      : scopedEvents;
+
+  const allRecords = buildScreeningQueueRecordsForPosts(targetEvents);
+
+  const summary = {
+    total: allRecords.length,
+    pending_screening: allRecords.filter((r) => r.screeningStatus === 'pending_screening').length,
+    passed: allRecords.filter((r) => r.screeningStatus === 'passed').length,
+    needs_revision: allRecords.filter((r) => r.screeningStatus === 'needs_revision').length,
+    failed: allRecords.filter((r) => r.screeningStatus === 'failed').length
+  };
+
+  const classSet = new Set<string>();
+  for (const r of allRecords) {
+    if (r.eventClass) classSet.add(r.eventClass);
+  }
+  for (const ev of targetEvents) {
+    for (const cls of ev.eventClasses || []) {
+      if (cls) classSet.add(cls);
+    }
+  }
+
+  const records = allRecords.filter((r) => {
+    if (classParam && classParam !== 'all' && r.eventClass !== classParam) return false;
+    if (statusParam && statusParam !== 'all' && r.screeningStatus !== statusParam) return false;
+    if (searchParam) {
+      const hay = [
+        r.registrationId,
+        r.registrationNumber,
+        r.participantUserId,
+        r.participantName,
+        r.farmName,
+        r.geckoId,
+        r.entryCode,
+        r.geckoName,
+        r.morph,
+        r.eventClass,
+        r.ticketCode
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      if (!hay.includes(searchParam)) return false;
+    }
+    return true;
+  });
+
+  const screeningActions = new Set<string>([
+    'screening_passed',
+    'screening_revision_requested',
+    'screening_failed',
+    'screening_reset_pending',
+    'screening_photo_resubmitted',
+    'screening_data_exported'
+  ]);
+  const auditLogs = (dbState.committeeAuditLogs || [])
+    .filter((l) => {
+      if (!screeningActions.has(l.action)) return false;
+      if (actor.role === 'admin') return true;
+      return !l.postId || allowedEventIds.has(l.postId);
+    })
+    .slice(0, 150);
+
+  return res.json({
+    success: true,
+    role: actor.role,
+    account: actor.role === 'panitia' ? sanitizeCommitteeAccount(actor.account) : null,
+    events: scopedEvents.map((e) => ({
+      id: e.id,
+      title: e.title,
+      eventDate: e.eventDate,
+      eventLocation: e.eventLocation,
+      eventClasses: Array.isArray(e.eventClasses) ? e.eventClasses : [],
+      participantCount: Array.isArray(e.eventParticipants) ? e.eventParticipants.length : 0,
+      geckoCount: (e.eventParticipants || []).reduce(
+        (acc, p) => acc + (Array.isArray(p.geckos) ? p.geckos.length : 0),
+        0
+      )
+    })),
+    classes: Array.from(classSet).sort((a, b) => a.localeCompare(b)),
+    summary,
+    records,
+    auditLogs
+  });
+});
+
+app.post(
+  '/api/screening/events/:postId/:participantUserId/:geckoId/decision',
+  requireAdminOrScreeningCommittee,
+  (req, res) => {
+    const actor = (req as any).authActor as Extract<ResolvedAuthActor, { role: 'admin' | 'panitia' }>;
+    const { postId, participantUserId, geckoId } = req.params;
+
+    if (!canActorAccessEvent(actor, postId)) {
+      return res.status(403).json({
+        success: false,
+        error: 'Akses ditolak: Anda tidak ditugaskan pada event ini.'
+      });
+    }
+
+    const nextStatusRaw = String(req.body?.status || '').trim();
+    if (!['pending_screening', 'passed', 'needs_revision', 'failed'].includes(nextStatusRaw)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Status keputusan screening tidak valid.'
+      });
+    }
+    const nextStatus = nextStatusRaw as ScreeningStatus;
+    const note = String(req.body?.note || '').trim().slice(0, 1500);
+    const revisionDeadlineRaw = String(req.body?.revisionDeadline || '').trim();
+    const rawChecklist = req.body?.checklist && typeof req.body.checklist === 'object' ? req.body.checklist : undefined;
+
+    if ((nextStatus === 'needs_revision' || nextStatus === 'failed') && !note) {
+      return res.status(400).json({
+        success: false,
+        error: 'Catatan Panitia wajib diisi untuk status Perlu Perbaikan Foto atau Tidak Lolos Screening.'
+      });
+    }
+
+    const post = (dbState.forumPosts || []).find((p) => p.id === postId && p.category === 'event');
+    if (!post) {
+      return res.status(404).json({ success: false, error: 'Event kontes tidak ditemukan.' });
+    }
+    const participant = (post.eventParticipants || []).find((p) => p.userId === participantUserId);
+    if (!participant) {
+      return res.status(404).json({ success: false, error: 'Data peserta tidak ditemukan.' });
+    }
+    const gecko = (participant.geckos || []).find((g) => g.id === geckoId);
+    if (!gecko) {
+      return res.status(404).json({ success: false, error: 'Data hewan tidak ditemukan.' });
+    }
+
+    const prevStatus = normalizeScreeningStatus(gecko.screeningStatus);
+    const nowIso = new Date().toISOString();
+    const nowWib = formatWibDateTime(nowIso);
+
+    const sanitizedChecklist: ScreeningChecklist | undefined = rawChecklist
+      ? {
+          photoComplete: Boolean(rawChecklist.photoComplete),
+          photoClear: Boolean(rawChecklist.photoClear),
+          identityMatch: Boolean(rawChecklist.identityMatch),
+          classMatch: Boolean(rawChecklist.classMatch),
+          weightSexMatch: Boolean(rawChecklist.weightSexMatch),
+          initialConditionOk: Boolean(rawChecklist.initialConditionOk)
+        }
+      : gecko.screeningChecklist;
+
+    gecko.screeningStatus = nextStatus;
+    gecko.screeningNote = note || gecko.screeningNote;
+    if (nextStatus === 'passed' && !note) {
+      gecko.screeningNote = 'Hewan lolos pemeriksaan visual & administrasi screening.';
+    }
+    gecko.screeningChecklist = sanitizedChecklist;
+    gecko.screeningUpdatedAt = nowIso;
+    gecko.screeningUpdatedBy = actor.actorName;
+    gecko.screeningUpdatedById = actor.actorId;
+    if (nextStatus === 'needs_revision') {
+      gecko.screeningRevisionDeadline = revisionDeadlineRaw || undefined;
+    } else {
+      gecko.screeningRevisionDeadline = undefined;
+    }
+
+    const historyEntry: ScreeningHistoryEntry = {
+      id: `scrh-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+      actorRole: actor.role,
+      actorId: actor.actorId,
+      actorName: actor.actorName,
+      action: 'screening_decision',
+      previousStatus: prevStatus,
+      newStatus: nextStatus,
+      note: gecko.screeningNote,
+      checklist: sanitizedChecklist,
+      createdAt: nowIso,
+      timestampWib: nowWib
+    };
+    if (!Array.isArray(gecko.screeningHistory)) {
+      gecko.screeningHistory = [];
+    }
+    gecko.screeningHistory.unshift(historyEntry);
+
+    // Auto-issue E-Ticket when Payment is Valid AND all participant geckos are Passed Screening
+    let ticketIssuedNow = false;
+    if (
+      participant.paymentStatus === 'paid' &&
+      isParticipantReadyForTicketIssuance(participant) &&
+      !participant.ticketCode
+    ) {
+      if (!participant.registrationNumber) {
+        participant.registrationNumber = generateUniqueRegistrationNumber();
+      }
+      issueAndSyncParticipantTicketCodes(post, participant, resolveRequestOrigin(req));
+      ticketIssuedNow = Boolean(participant.ticketCode);
+    }
+
+    // Sync to judging only if checked in & passed
+    if (
+      nextStatus === 'passed' &&
+      participant.paymentStatus === 'paid' &&
+      (participant.checkInStatus === 'checked_in' || participant.checkInStatus === 'checked_out')
+    ) {
+      syncCheckedInParticipantsToJudgingEntries([post.id]);
+    }
+
+    const auditActionMap: Record<ScreeningStatus, CommitteeAuditAction> = {
+      passed: 'screening_passed',
+      needs_revision: 'screening_revision_requested',
+      failed: 'screening_failed',
+      pending_screening: 'screening_reset_pending'
+    };
+
+    const participantDisplay = participant.farmName || participant.userName;
+    appendCommitteeAuditLog({
+      actorRole: actor.role,
+      actorId: actor.actorId,
+      actorName: actor.actorName,
+      action: auditActionMap[nextStatus],
+      actionLabel: `Screening: ${SCREENING_STATUS_LABELS[nextStatus]}`,
+      postId: post.id,
+      eventTitle: post.title,
+      registrationNumber: participant.registrationNumber,
+      ticketCode: gecko.entryCode || participant.ticketCode,
+      targetParticipantName: `${participantDisplay} · ${gecko.geckoName}`,
+      previousStatus: SCREENING_STATUS_LABELS[prevStatus],
+      newStatus: SCREENING_STATUS_LABELS[nextStatus],
+      correctionNote: note || undefined,
+      details: `[${actor.actorName}] mengubah status screening "${gecko.geckoName}" (${participantDisplay} · kelas ${gecko.eventClass}) dari "${SCREENING_STATUS_LABELS[prevStatus]}" menjadi "${SCREENING_STATUS_LABELS[nextStatus]}".${note ? ` Catatan: ${note}` : ''}${ticketIssuedNow ? ` E-Ticket resmi (${participant.ticketCode}) diterbitkan otomatis.` : ''}`
+    });
+
+    if (ticketIssuedNow) {
+      pushForumNotification(
+        post.id,
+        'event',
+        'Lolos Screening & E-Ticket Terbit',
+        `Selamat! Seluruh hewan ${participantDisplay} lolos screening pada "${post.title}". E-Ticket resmi (${participant.ticketCode}) telah diterbitkan otomatis.`,
+        actor.actorName,
+        'event_reminder'
+      );
+    } else if (nextStatus === 'needs_revision') {
+      pushForumNotification(
+        post.id,
+        'event',
+        'Perlu Perbaikan Foto Screening',
+        `${participantDisplay}: hewan "${gecko.geckoName}" memerlukan unggah ulang foto screening. Catatan: ${note}`,
+        actor.actorName,
+        'event_reminder'
+      );
+    }
+
+    post.updatedAt = nowIso;
+    saveForumEventsBackupSync(dbState.forumPosts);
+    saveJudgingBackupSync(dbState);
+    saveDb(dbState);
+    flushDbSync();
+
+    const updatedRecord = buildScreeningQueueRecordsForPosts([post]).find(
+      (r) => r.participantUserId === participantUserId && r.geckoId === geckoId
+    );
+    return res.json({
+      success: true,
+      ticketIssuedNow,
+      record: updatedRecord,
+      participant
+    });
+  }
+);
+
+app.get(
+  '/api/screening/events/:postId/:participantUserId/:geckoId/photo/:angle',
+  requireAdminOrScreeningCommittee,
+  (req, res) => {
+    const actor = (req as any).authActor as Extract<ResolvedAuthActor, { role: 'admin' | 'panitia' }>;
+    const { postId, participantUserId, geckoId, angle } = req.params;
+    if (!canActorAccessEvent(actor, postId)) {
+      return res.status(403).json({ success: false, error: 'Akses ditolak.' });
+    }
+    const post = (dbState.forumPosts || []).find((p) => p.id === postId && p.category === 'event');
+    const participant = post?.eventParticipants?.find((p) => p.userId === participantUserId);
+    const gecko = participant?.geckos?.find((g) => g.id === geckoId);
+    if (!gecko) {
+      return res.status(404).json({ success: false, error: 'Foto hewan tidak ditemukan.' });
+    }
+    const rawUrl =
+      angle === 'top'
+        ? gecko.photoTopUrl || gecko.photoUrl
+        : angle === 'side'
+        ? gecko.photoSideUrl
+        : angle === 'front'
+        ? gecko.photoFrontUrl
+        : gecko.photoUrl;
+    if (!rawUrl) {
+      return res.status(404).json({ success: false, error: 'Foto sudut ini belum diunggah.' });
+    }
+
+    const safeFileBase = `${gecko.geckoName || 'gecko'}-${angle}`
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, '-');
+
+    if (rawUrl.startsWith('/api/forum-images/')) {
+      const fileName = path.basename(rawUrl.replace('/api/forum-images/', ''));
+      if (!/^[a-zA-Z0-9._-]+\.(jpg|jpeg|png|webp|gif)$/i.test(fileName)) {
+        return res.status(400).json({ success: false, error: 'Nama file foto tidak valid.' });
+      }
+      const baseResolved = path.resolve(FORUM_IMAGES_DIR);
+      const targetResolved = path.resolve(FORUM_IMAGES_DIR, fileName);
+      if (!targetResolved.startsWith(baseResolved + path.sep) || !fs.existsSync(targetResolved)) {
+        return res.status(404).json({ success: false, error: 'File foto tidak ditemukan di penyimpanan.' });
+      }
+      const ext = path.extname(fileName).toLowerCase() || '.jpg';
+      res.setHeader('Content-Disposition', `attachment; filename="${safeFileBase}${ext}"`);
+      return res.sendFile(targetResolved);
+    }
+
+    const dataMatch = rawUrl.match(/^data:(image\/(?:jpeg|png|webp|gif));base64,([A-Za-z0-9+/=]+)$/);
+    if (dataMatch) {
+      const mime = dataMatch[1];
+      const ext = mime === 'image/png' ? '.png' : mime === 'image/webp' ? '.webp' : mime === 'image/gif' ? '.gif' : '.jpg';
+      const buf = Buffer.from(dataMatch[2], 'base64');
+      res.setHeader('Content-Type', mime);
+      res.setHeader('Content-Disposition', `attachment; filename="${safeFileBase}${ext}"`);
+      return res.send(buf);
+    }
+
+    return res.status(400).json({ success: false, error: 'Format foto tidak didukung untuk unduhan langsung.' });
+  }
+);
+
+app.post(
+  '/api/screening/events/:postId/export-audit',
+  requireAdminOrScreeningCommittee,
+  (req, res) => {
+    const actor = (req as any).authActor as Extract<ResolvedAuthActor, { role: 'admin' | 'panitia' }>;
+    const { postId } = req.params;
+    if (postId !== 'all' && !canActorAccessEvent(actor, postId)) {
+      return res.status(403).json({ success: false, error: 'Akses ditolak.' });
+    }
+    const post = postId !== 'all' ? (dbState.forumPosts || []).find((p) => p.id === postId) : undefined;
+    appendCommitteeAuditLog({
+      actorRole: actor.role,
+      actorId: actor.actorId,
+      actorName: actor.actorName,
+      action: 'screening_data_exported',
+      actionLabel: 'Ekspor Rekap Screening',
+      postId: post?.id,
+      eventTitle: post?.title || 'Semua Event',
+      details: `Mengunduh rekap data Grading & Screening (${Number(req.body?.count || 0)} hewan).`
+    });
+    saveDb(dbState);
+    return res.json({ success: true });
+  }
+);
+
+// Peserta unggah ulang foto saat status Perlu Perbaikan Foto
+app.post('/api/forum/posts/:postId/geckos/:geckoId/resubmit-photo', (req, res) => {
+  const { postId, geckoId } = req.params;
+  const { userId, photoTopUrl, photoSideUrl, photoFrontUrl, participantNote } = req.body || {};
+  const cleanUserId = String(userId || req.header('x-user-id') || '').trim();
+  if (!cleanUserId) {
+    return res.status(401).json({ success: false, error: 'Identitas peserta wajib disertakan.' });
+  }
+  const post = (dbState.forumPosts || []).find((p) => p.id === postId && p.category === 'event');
+  if (!post) {
+    return res.status(404).json({ success: false, error: 'Event tidak ditemukan.' });
+  }
+  const participant = (post.eventParticipants || []).find((p) => p.userId === cleanUserId);
+  if (!participant) {
+    return res.status(404).json({ success: false, error: 'Pendaftaran peserta tidak ditemukan.' });
+  }
+  const gecko = (participant.geckos || []).find((g) => g.id === geckoId);
+  if (!gecko) {
+    return res.status(404).json({ success: false, error: 'Data hewan tidak ditemukan.' });
+  }
+  const curStatus = normalizeScreeningStatus(gecko.screeningStatus);
+  if (curStatus === 'passed') {
+    return res.status(409).json({
+      success: false,
+      error: 'Hewan ini sudah Lolos Screening. Foto tidak dapat diubah.'
+    });
+  }
+  if (curStatus === 'failed') {
+    return res.status(409).json({
+      success: false,
+      error: 'Hewan ini sudah dinyatakan Tidak Lolos Screening.'
+    });
+  }
+  if (gecko.screeningRevisionDeadline) {
+    const deadlineMs = new Date(gecko.screeningRevisionDeadline).getTime();
+    if (!Number.isNaN(deadlineMs) && Date.now() > deadlineMs) {
+      return res.status(400).json({
+        success: false,
+        error: 'Batas waktu unggah ulang foto perbaikan telah berakhir.'
+      });
+    }
+  }
+
+  const saveAngle = (raw: unknown, tag: string): string | undefined => {
+    if (typeof raw !== 'string' || !raw.trim()) return undefined;
+    const saved = saveForumImageToStorage(raw, `evt-scr-${tag}-${cleanUserId}`);
+    if (saved) return saved;
+    return /^data:image\/(?:jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(raw.trim())
+      ? raw.trim()
+      : undefined;
+  };
+  const newTop = saveAngle(photoTopUrl, 'top');
+  const newSide = saveAngle(photoSideUrl, 'side');
+  const newFront = saveAngle(photoFrontUrl, 'front');
+  if (!newTop && !newSide && !newFront) {
+    return res.status(400).json({
+      success: false,
+      error: 'Silakan unggah minimal 1 foto perbaikan (Tampak Atas, Samping, atau Depan).'
+    });
+  }
+
+  const updatedAngles: string[] = [];
+  if (newTop) {
+    gecko.photoTopUrl = newTop;
+    gecko.photoUrl = newTop;
+    updatedAngles.push('Tampak Atas');
+  }
+  if (newSide) {
+    gecko.photoSideUrl = newSide;
+    updatedAngles.push('Tampak Samping');
+  }
+  if (newFront) {
+    gecko.photoFrontUrl = newFront;
+    updatedAngles.push('Tampak Depan');
+  }
+  if (typeof participantNote === 'string' && participantNote.trim()) {
+    gecko.participantNote = participantNote.trim().slice(0, 800);
+  }
+
+  const nowIso = new Date().toISOString();
+  const nowWib = formatWibDateTime(nowIso);
+  gecko.screeningStatus = 'pending_screening';
+  gecko.screeningUpdatedAt = nowIso;
+  if (!Array.isArray(gecko.screeningHistory)) {
+    gecko.screeningHistory = [];
+  }
+  gecko.screeningHistory.unshift({
+    id: `scrh-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+    actorRole: 'participant',
+    actorId: cleanUserId,
+    actorName: participant.farmName || participant.userName,
+    action: 'photo_resubmitted',
+    previousStatus: curStatus,
+    newStatus: 'pending_screening',
+    note: `Peserta mengunggah ulang foto: ${updatedAngles.join(', ')}.${participantNote ? ` Catatan: ${String(participantNote).trim()}` : ''}`,
+    createdAt: nowIso,
+    timestampWib: nowWib
+  });
+
+  const participantDisplay = participant.farmName || participant.userName;
+  appendCommitteeAuditLog({
+    actorRole: 'panitia',
+    actorId: cleanUserId,
+    actorName: participantDisplay,
+    action: 'screening_photo_resubmitted',
+    actionLabel: 'Unggah Ulang Foto Screening',
+    postId: post.id,
+    eventTitle: post.title,
+    registrationNumber: participant.registrationNumber,
+    targetParticipantName: `${participantDisplay} · ${gecko.geckoName}`,
+    previousStatus: SCREENING_STATUS_LABELS[curStatus],
+    newStatus: SCREENING_STATUS_LABELS.pending_screening,
+    details: `Peserta ${participantDisplay} mengunggah ulang foto perbaikan (${updatedAngles.join(', ')}) untuk hewan "${gecko.geckoName}".`
+  });
+
+  pushForumNotification(
+    post.id,
+    'event',
+    'Foto Perbaikan Screening Diunggah',
+    `${participantDisplay} mengunggah ulang foto (${updatedAngles.join(', ')}) untuk "${gecko.geckoName}" pada "${post.title}".`,
+    participantDisplay,
+    'event_reminder'
+  );
+
+  post.updatedAt = nowIso;
+  saveForumEventsBackupSync(dbState.forumPosts);
+  saveDb(dbState);
+  flushDbSync();
+
+  return res.json({
+    success: true,
+    gecko,
+    participant,
+    post
   });
 });
 
@@ -20316,6 +21483,10 @@ function syncCheckedInParticipantsToJudgingEntries(targetEventIds?: string[]): b
         ) {
           continue;
         }
+        // Only sync geckos that have passed screening (or legacy pre-screening checked-in records)
+        if (!isGeckoEligibleForJudging(post.id, p.userId, geckoId)) {
+          continue;
+        }
         const resolvedClassName =
           String(g.eventClass || '').trim() || post.eventClasses?.[0] || 'Open / General';
         let resolvedPhoto = g.photoUrl && isSafePhotoUrl(g.photoUrl) ? g.photoUrl : undefined;
@@ -20432,6 +21603,9 @@ function isJudgeAuthorizedForEntry(judge: JudgeAccountRecord, entry: JudgingEntr
     if (!judge.assignedEntryIds.includes(entry.id)) {
       return false;
     }
+  }
+  if (!isGeckoEligibleForJudging(entry.eventId, entry.participantUserId, entry.geckoId)) {
+    return false;
   }
   return true;
 }
@@ -21346,6 +22520,12 @@ app.post('/api/judging/judge/auth', (req, res) => {
   flushDbSync();
 
   const judgeToken = signJudgeToken(account.id, account.username);
+  setPersistentSessionCookie(
+    res,
+    STAFF_SESSION_COOKIE,
+    judgeToken,
+    STAFF_MEMBER_MAX_AGE_SECONDS
+  );
   return res.json({
     success: true,
     role: 'judge',
@@ -22122,6 +23302,12 @@ app.get('/api/committee/judging/overview', requireAdminOrCommittee, (req, res) =
 
 app.post('/api/committee/judging/scores/:scoreId/review', requireAdminOrCommittee, (req, res) => {
   const actor = (req as any).authActor as Extract<ResolvedAuthActor, { role: 'admin' | 'panitia' }>;
+  if (!canActorValidateJudging(actor)) {
+    return res.status(403).json({
+      success: false,
+      error: 'Akses ditolak: Akun panitia Anda tidak memiliki izin Validasi Hasil Penjurian.'
+    });
+  }
   const scoreId = String(req.params.scoreId || '').trim();
   const action = String(req.body?.action || '').trim(); // 'approve' | 'request_revision'
   const reason = String(req.body?.reason || '').trim();
@@ -22278,6 +23464,12 @@ app.post('/api/committee/judging/events/:eventId/approve-all-submitted', require
       ? 'class'
       : undefined;
 
+  if (!canActorValidateJudging(actor)) {
+    return res.status(403).json({
+      success: false,
+      error: 'Akses ditolak: Akun panitia Anda tidak memiliki izin Validasi Hasil Penjurian.'
+    });
+  }
   if (!canActorAccessEvent(actor, eventId)) {
     return res.status(403).json({
       success: false,
@@ -22353,6 +23545,12 @@ app.post('/api/committee/judging/events/:eventId/submit-to-admin', requireAdminO
   const eventId = String(req.params.eventId || '').trim();
   const summaryNote = String(req.body?.summaryNote || '').trim().slice(0, 1000);
 
+  if (!canActorValidateJudging(actor)) {
+    return res.status(403).json({
+      success: false,
+      error: 'Akses ditolak: Akun panitia Anda tidak memiliki izin Validasi Hasil Penjurian.'
+    });
+  }
   if (!canActorAccessEvent(actor, eventId)) {
     return res.status(403).json({
       success: false,

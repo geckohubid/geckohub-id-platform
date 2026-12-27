@@ -10,6 +10,8 @@ export interface UserAccount {
   farmName?: string;
   location: string;
   joinDate: string;
+  createdAt?: string;
+  accountCreatedAt?: string;
   isBlacklisted: boolean;
   blacklistReason?: string;
   blacklistedAt?: string;

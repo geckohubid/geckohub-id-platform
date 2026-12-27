@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { CommitteeManagementView } from './CommitteeManagementView';
 import { CommitteeDashboardView } from './CommitteeDashboardView';
+import { ScreeningDashboardView } from './ScreeningDashboardView';
 import { MonitoringUserView } from './MonitoringUserView';
 import { AdminJastipView } from './AdminJastipView';
 import { AdminSponsorshipView } from './AdminSponsorshipView';
@@ -95,8 +96,9 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
   // Navigation menu inside Admin Panel
   const [adminMenu, setAdminMenu] = useState<
-    'users' | 'committee' | 'judging' | 'monitoring' | 'product_status' | 'jastip' | 'sponsorship' | 'rekber_rates' | 'live_recordings' | 'live_moderation'
+    'users' | 'committee' | 'screening' | 'judging' | 'monitoring' | 'product_status' | 'jastip' | 'sponsorship' | 'rekber_rates' | 'live_recordings' | 'live_moderation'
   >('users');
+  const [panitiaSubView, setPanitiaSubView] = useState<'admin' | 'screening'>('admin');
 
   // Role-Based Access Control (Admin Utama vs Panitia Kontes vs Juri Kontes)
   const [loginRoleMode, setLoginRoleMode] = useState<'admin' | 'panitia' | 'judge'>('admin');
@@ -185,6 +187,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     try {
       const res = await fetch('/api/admin/auth', {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ pin: trimmed })
       });
@@ -223,6 +226,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     try {
       let res = await fetch('/api/committee/auth', {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username: uname, password: committeePassword })
       });
@@ -232,6 +236,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
         if (restored) {
           res = await fetch('/api/committee/auth', {
             method: 'POST',
+            credentials: 'include',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ username: uname, password: committeePassword })
           });
@@ -272,6 +277,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     try {
       let res = await fetch('/api/judging/judge/auth', {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username: uname, password: judgePassword })
       });
@@ -281,6 +287,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
         if (restored) {
           res = await fetch('/api/judging/judge/auth', {
             method: 'POST',
+            credentials: 'include',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ username: uname, password: judgePassword })
           });
@@ -583,29 +590,75 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
   // Isolated Dashboard Panitia (strictly scoped — no access to app settings, user blacklist, or global finance)
   if (authRole === 'panitia') {
+    const isDedicatedScreening = committeeAccount?.roleTitle === 'Grading & Screening';
+    const hasScreeningPermission =
+      isDedicatedScreening ||
+      (typeof committeeAccount?.canValidateScreening === 'boolean'
+        ? committeeAccount.canValidateScreening
+        : committeeAccount?.roleTitle === 'Ketua Pelaksana');
+    const activePanitiaView = isDedicatedScreening
+      ? 'screening'
+      : hasScreeningPermission
+      ? panitiaSubView
+      : 'admin';
+
     return (
       <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-6 bg-black/90 overflow-hidden">
-        <div className="relative w-full max-w-6xl min-[1440px]:max-w-[1360px] bg-neutral-900 border border-neutral-750 rounded-2xl shadow-2xl overflow-hidden my-auto flex flex-col max-h-[92vh] sm:max-h-[90vh]">
-          <div className="relative p-4 sm:p-6 bg-neutral-950 border-b border-neutral-800 flex items-center justify-between shrink-0">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
+        <div
+          className={`relative w-full max-w-6xl min-[1440px]:max-w-[1360px] rounded-2xl shadow-2xl overflow-hidden my-auto flex flex-col max-h-[92vh] sm:max-h-[90vh] ${
+            activePanitiaView === 'screening'
+              ? 'bg-[#F8FAFC] border border-[#E5E7EB]'
+              : 'bg-neutral-900 border border-neutral-750'
+          }`}
+        >
+          <div
+            className={`relative p-4 sm:p-6 border-b flex items-center justify-between gap-2 shrink-0 ${
+              activePanitiaView === 'screening'
+                ? 'bg-[#FFFFFF] border-[#E5E7EB]'
+                : 'bg-neutral-950 border-neutral-800'
+            }`}
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div
+                className={`w-10 h-10 sm:w-12 sm:h-12 rounded-xl flex items-center justify-center shrink-0 border ${
+                  activePanitiaView === 'screening'
+                    ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#059669]'
+                    : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400'
+                }`}
+              >
                 <ShieldCheck className="w-6 h-6" />
               </div>
-              <div>
-                <h2 className="text-base sm:text-xl font-black text-white tracking-tight">
-                  Dashboard Panitia Kontes
+              <div className="min-w-0">
+                <h2
+                  className={`text-base sm:text-xl font-black tracking-tight truncate ${
+                    activePanitiaView === 'screening' ? 'text-[#1F2937]' : 'text-white'
+                  }`}
+                >
+                  {activePanitiaView === 'screening'
+                    ? 'Dashboard Panitia Grading & Screening'
+                    : 'Dashboard Panitia Kontes'}
                 </h2>
-                <p className="text-[11px] text-neutral-400">
-                  {committeeAccount ? `${committeeAccount.name} · ${committeeAccount.roleTitle}` : 'Petugas Event Terdaftar'}
+                <p
+                  className={`text-[11px] truncate ${
+                    activePanitiaView === 'screening' ? 'text-[#6B7280]' : 'text-neutral-400'
+                  }`}
+                >
+                  {committeeAccount
+                    ? `${committeeAccount.name} · ${committeeAccount.roleTitle}`
+                    : 'Petugas Event Terdaftar'}
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={handleLogoutStaffSession}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-neutral-900 border border-neutral-800 hover:border-rose-500/60 text-neutral-300 hover:text-rose-300 text-xs font-semibold cursor-pointer transition-colors"
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
+                  activePanitiaView === 'screening'
+                    ? 'bg-[#FFFFFF] border-[#E5E7EB] hover:border-[#FCA5A5] text-[#4B5563] hover:text-[#DC2626]'
+                    : 'bg-neutral-900 border-neutral-800 hover:border-rose-500/60 text-neutral-300 hover:text-rose-300'
+                }`}
                 title="Keluar Sesi Panitia"
               >
                 <LogOut className="w-3.5 h-3.5 text-rose-400" />
@@ -614,15 +667,50 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
               <button
                 onClick={handleClose}
                 aria-label="Tutup Panel"
-                className="p-2 rounded-xl bg-neutral-850 hover:bg-neutral-800 text-neutral-400 hover:text-white border border-neutral-750 cursor-pointer"
+                className={`p-2 rounded-xl border cursor-pointer ${
+                  activePanitiaView === 'screening'
+                    ? 'bg-[#F8FAFC] hover:bg-[#E5E7EB] text-[#4B5563] border-[#E5E7EB]'
+                    : 'bg-neutral-850 hover:bg-neutral-800 text-neutral-400 hover:text-white border-neutral-750'
+                }`}
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6">
-            <CommitteeDashboardView role="panitia" committeeToken={committeeToken} />
+          {!isDedicatedScreening && hasScreeningPermission && (
+            <div className="px-4 sm:px-6 py-2 bg-neutral-950/90 border-b border-neutral-800 flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setPanitiaSubView('admin')}
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border cursor-pointer ${
+                  activePanitiaView === 'admin'
+                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                    : 'bg-neutral-900 text-neutral-400 border-neutral-800 hover:text-white'
+                }`}
+              >
+                Administrasi Kontes
+              </button>
+              <button
+                type="button"
+                onClick={() => setPanitiaSubView('screening')}
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border cursor-pointer ${
+                  activePanitiaView === 'screening'
+                    ? 'bg-[#059669] text-[#FFFFFF] border-[#059669]'
+                    : 'bg-neutral-900 text-neutral-400 border-neutral-800 hover:text-emerald-300'
+                }`}
+              >
+                Grading &amp; Screening
+              </button>
+            </div>
+          )}
+
+          <div className="flex-1 overflow-y-auto overscroll-contain p-3 sm:p-6">
+            {activePanitiaView === 'screening' ? (
+              <ScreeningDashboardView role="panitia" committeeToken={committeeToken} />
+            ) : (
+              <CommitteeDashboardView role="panitia" committeeToken={committeeToken} />
+            )}
           </div>
         </div>
       </div>
@@ -879,6 +967,18 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             }`}
           >
             <span>Manajemen Panitia</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setAdminMenu('screening')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-2 whitespace-nowrap transition-all cursor-pointer border ${
+              adminMenu === 'screening'
+                ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40 shadow-sm'
+                : 'bg-neutral-900/60 text-neutral-400 border-neutral-800 hover:text-emerald-300 hover:border-emerald-500/30'
+            }`}
+          >
+            <span>Grading &amp; Screening</span>
           </button>
 
           <button
@@ -1215,6 +1315,10 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
           ) : adminMenu === 'committee' ? (
             <div className="p-4 sm:p-6">
               <CommitteeManagementView adminToken={adminToken} />
+            </div>
+          ) : adminMenu === 'screening' ? (
+            <div className="p-3 sm:p-6">
+              <ScreeningDashboardView role="admin" adminToken={adminToken} />
             </div>
           ) : adminMenu === 'jastip' ? (
             <div className="p-4 sm:p-6">

@@ -368,7 +368,9 @@ export const CommitteeDashboardView: React.FC<CommitteeDashboardViewProps> = ({
         return;
       }
       setFeedbackMsg(
-        `Pembayaran ${p.farmName || p.userName} disetujui (Lunas). No. Registrasi: ${data.participant?.registrationNumber || ''} · E-Ticket: ${data.participant?.ticketCode || ''}`
+        data.awaitingScreening
+          ? `Pembayaran ${p.farmName || p.userName} Valid! No. Registrasi: ${data.participant?.registrationNumber || ''}. E-Ticket menunggu status Lolos Screening dari Panitia Grading.`
+          : `Pembayaran ${p.farmName || p.userName} disetujui (Lunas). No. Registrasi: ${data.participant?.registrationNumber || ''} · E-Ticket: ${data.participant?.ticketCode || ''}`
       );
       await fetchDashboard(true);
     } catch {
@@ -1273,9 +1275,30 @@ export const CommitteeDashboardView: React.FC<CommitteeDashboardViewProps> = ({
                               {g.weight ? ` · ${g.weight}` : ''}
                             </div>
                           </div>
-                          <span className="px-2 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold shrink-0">
-                            {g.eventClass}
-                          </span>
+                          <div className="flex flex-col items-end gap-1 shrink-0">
+                            <span className="px-2 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold">
+                              {g.eventClass}
+                            </span>
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${
+                                g.screeningStatus === 'passed'
+                                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                                  : g.screeningStatus === 'needs_revision'
+                                  ? 'bg-orange-500/15 text-orange-300 border-orange-500/30'
+                                  : g.screeningStatus === 'failed'
+                                  ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+                                  : 'bg-amber-500/10 text-amber-300 border-amber-500/30'
+                              }`}
+                            >
+                              {g.screeningStatus === 'passed'
+                                ? 'Lolos Screening'
+                                : g.screeningStatus === 'needs_revision'
+                                ? 'Perlu Perbaikan'
+                                : g.screeningStatus === 'failed'
+                                ? 'Tidak Lolos'
+                                : 'Menunggu Screening'}
+                            </span>
+                          </div>
                         </div>
                       ))}
                     </div>

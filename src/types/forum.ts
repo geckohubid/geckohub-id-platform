@@ -15,6 +15,43 @@ export type EventBankName = 'BCA' | 'BRI' | 'BNI' | 'Mandiri';
 
 export type EventPaymentStatus = 'unpaid' | 'pending_verification' | 'paid' | 'rejected';
 
+export type ScreeningStatus =
+  | 'pending_screening'
+  | 'passed'
+  | 'needs_revision'
+  | 'failed';
+
+export type ScreeningJudgingStageStatus =
+  | 'waiting'
+  | 'in_progress'
+  | 'scored'
+  | 'pending_validation'
+  | 'ratified';
+
+export interface ScreeningChecklist {
+  photoComplete?: boolean;
+  photoClear?: boolean;
+  identityMatch?: boolean;
+  classMatch?: boolean;
+  weightSexMatch?: boolean;
+  initialConditionOk?: boolean;
+}
+
+export interface ScreeningHistoryEntry {
+  id: string;
+  actorRole: 'admin' | 'panitia' | 'participant';
+  actorId: string;
+  actorName: string;
+  action: 'screening_decision' | 'photo_resubmitted' | 'initial_registration' | 'data_changed';
+  previousStatus?: ScreeningStatus;
+  newStatus?: ScreeningStatus;
+  note?: string;
+  checklist?: ScreeningChecklist;
+  photoAngle?: 'top' | 'side' | 'front' | 'main';
+  createdAt: string;
+  timestampWib: string;
+}
+
 export interface ForumEventGeckoEntry {
   id: string;
   geckoName: string;
@@ -25,7 +62,66 @@ export interface ForumEventGeckoEntry {
   age?: string;
   eventClass: string;
   photoUrl?: string;
+  photoTopUrl?: string;
+  photoSideUrl?: string;
+  photoFrontUrl?: string;
+  participantNote?: string;
   entryCode?: string;
+  screeningStatus?: ScreeningStatus;
+  screeningNote?: string;
+  screeningChecklist?: ScreeningChecklist;
+  screeningUpdatedAt?: string;
+  screeningUpdatedBy?: string;
+  screeningUpdatedById?: string;
+  screeningRevisionDeadline?: string;
+  screeningHistory?: ScreeningHistoryEntry[];
+}
+
+export interface ScreeningQueueRecord {
+  postId: string;
+  eventTitle: string;
+  eventDate?: string;
+  eventLocation?: string;
+  eventClasses: string[];
+  registrationId: string;
+  registrationNumber?: string;
+  participantUserId: string;
+  participantName: string;
+  farmName?: string;
+  phone?: string;
+  city?: string;
+  registeredAt: string;
+  geckoId: string;
+  entryCode?: string;
+  geckoName: string;
+  species: string;
+  morph: string;
+  sex: string;
+  weight?: string;
+  age?: string;
+  eventClass: string;
+  participantNote?: string;
+  photoUrl?: string;
+  photoTopUrl?: string;
+  photoSideUrl?: string;
+  photoFrontUrl?: string;
+  // Separated Status 1: Payment (Panitia Administrasi)
+  paymentStatus: EventPaymentStatus;
+  paymentVerifiedAt?: string;
+  paymentVerifiedBy?: string;
+  // Separated Status 2: Screening (Panitia Grading)
+  screeningStatus: ScreeningStatus;
+  screeningNote?: string;
+  screeningChecklist?: ScreeningChecklist;
+  screeningUpdatedAt?: string;
+  screeningUpdatedBy?: string;
+  screeningRevisionDeadline?: string;
+  screeningHistory: ScreeningHistoryEntry[];
+  // Separated Status 3: Judging (Juri - read-only for Grading)
+  judgingStatus: ScreeningJudgingStageStatus;
+  judgingLabel: string;
+  ticketCode?: string;
+  checkInStatus?: 'checked_in' | 'checked_out' | 'not_checked_in';
 }
 
 export interface ForumEventParticipant {
@@ -169,6 +265,7 @@ export type CommitteeRoleTitle =
   | 'Ketua Pelaksana'
   | 'Verifikator Pembayaran'
   | 'Rekap Peserta'
+  | 'Grading & Screening'
   | 'Rekap Nilai'
   | 'Crew CI & CO';
 
@@ -183,6 +280,7 @@ export interface CommitteeAccount {
   canCheckIn?: boolean;
   canCheckOut?: boolean;
   canValidateJudging?: boolean;
+  canValidateScreening?: boolean;
   assignedEventIds: string[];
   createdAt: string;
   updatedAt: string;
@@ -203,6 +301,12 @@ export type CommitteeAuditAction =
   | 'committee_updated'
   | 'committee_status_toggled'
   | 'committee_deleted'
+  | 'screening_passed'
+  | 'screening_revision_requested'
+  | 'screening_failed'
+  | 'screening_reset_pending'
+  | 'screening_photo_resubmitted'
+  | 'screening_data_exported'
   | 'blacklist_action'
   | 'blacklist_appeal_decision';
 

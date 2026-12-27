@@ -960,6 +960,13 @@ export const DiscussionForumModal: React.FC<DiscussionForumModalProps> = ({
   const [isSubmittingReupload, setIsSubmittingReupload] = useState(false);
   const [isDownloadingTicket, setIsDownloadingTicket] = useState(false);
   const [proofZoomUrl, setProofZoomUrl] = useState<string | null>(null);
+  const [resubmitTargetGeckoId, setResubmitTargetGeckoId] = useState<string | null>(null);
+  const [resubmitTop, setResubmitTop] = useState<string | undefined>(undefined);
+  const [resubmitSide, setResubmitSide] = useState<string | undefined>(undefined);
+  const [resubmitFront, setResubmitFront] = useState<string | undefined>(undefined);
+  const [resubmitNote, setResubmitNote] = useState('');
+  const [resubmitError, setResubmitError] = useState<string | null>(null);
+  const [isSubmittingResubmit, setIsSubmittingResubmit] = useState(false);
 
   // Comment & Reply inputs inside Event Detail View
   const [commentText, setCommentText] = useState('');
@@ -2202,6 +2209,91 @@ export const DiscussionForumModal: React.FC<DiscussionForumModalProps> = ({
     }
   };
 
+  const handleGeckoAnglePhotoUpload = async (
+    entryId: string,
+    angle: 'top' | 'side' | 'front',
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const compressed = await compressImageFile(file);
+      setRegGeckos((prev) =>
+        prev.map((g) => {
+          if (g.id !== entryId) return g;
+          if (angle === 'top') return { ...g, photoTopUrl: compressed, photoUrl: compressed };
+          if (angle === 'side') return { ...g, photoSideUrl: compressed };
+          return { ...g, photoFrontUrl: compressed };
+        })
+      );
+    } catch (err: any) {
+      showToast(err?.message || 'Gagal mengunggah foto sudut screening.');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleResubmitAngleUpload = async (
+    angle: 'top' | 'side' | 'front',
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const compressed = await compressImageFile(file);
+      if (angle === 'top') setResubmitTop(compressed);
+      else if (angle === 'side') setResubmitSide(compressed);
+      else setResubmitFront(compressed);
+      setResubmitError(null);
+    } catch (err: any) {
+      setResubmitError(err?.message || 'Gagal memproses foto perbaikan.');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleSubmitScreeningResubmit = async (postId: string, geckoId: string) => {
+    if (isSubmittingResubmit) return;
+    if (!resubmitTop && !resubmitSide && !resubmitFront) {
+      setResubmitError('Unggah minimal 1 foto perbaikan (Tampak Atas, Samping, atau Depan).');
+      return;
+    }
+    setIsSubmittingResubmit(true);
+    setResubmitError(null);
+    try {
+      const res = await fetch(
+        `/api/forum/posts/${encodeURIComponent(postId)}/geckos/${encodeURIComponent(geckoId)}/resubmit-photo`,
+        {
+          method: 'POST',
+          headers: buildAuthHeaders(true),
+          body: JSON.stringify({
+            userId: callerIdentity.userId,
+            photoTopUrl: resubmitTop,
+            photoSideUrl: resubmitSide,
+            photoFrontUrl: resubmitFront,
+            participantNote: resubmitNote.trim() || undefined
+          })
+        }
+      );
+      const data = await res.json();
+      if (!res.ok || !data.success || !data.post) {
+        setResubmitError(data.error || 'Gagal mengirim foto perbaikan screening.');
+        return;
+      }
+      updatePostInState(data.post);
+      setResubmitTargetGeckoId(null);
+      setResubmitTop(undefined);
+      setResubmitSide(undefined);
+      setResubmitFront(undefined);
+      setResubmitNote('');
+      showToast('Foto perbaikan screening berhasil dikirim. Status kembali Menunggu Screening.');
+    } catch {
+      setResubmitError('Gagal terhubung ke server untuk unggah ulang foto.');
+    } finally {
+      setIsSubmittingResubmit(false);
+    }
+  };
+
   const handlePaymentProofUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -2286,7 +2378,12 @@ export const DiscussionForumModal: React.FC<DiscussionForumModalProps> = ({
             geckoName: g.geckoName.trim(),
             morph: g.morph.trim(),
             weight: g.weight?.trim() || undefined,
-            age: g.age?.trim() || undefined
+            age: g.age?.trim() || undefined,
+            photoUrl: g.photoUrl || g.photoTopUrl || undefined,
+            photoTopUrl: g.photoTopUrl || undefined,
+            photoSideUrl: g.photoSideUrl || undefined,
+            photoFrontUrl: g.photoFrontUrl || undefined,
+            participantNote: g.participantNote?.trim() || undefined
           })),
           paymentMethod: regPaymentMethod,
           bankName: regPaymentMethod === 'bank' ? regBankName : undefined,
@@ -4912,43 +5009,79 @@ export const DiscussionForumModal: React.FC<DiscussionForumModalProps> = ({
                             </div>
                             <div>
                               <label className="block text-[11px] font-semibold text-neutral-300 mb-1">
-                                Foto Hewan (Opsional)
+                                Foto Screening (3 Sudut Wajib)
                               </label>
-                              {!entry.photoUrl && (
-                                <label className="w-full min-h-[42px] px-3 py-2 bg-neutral-900 hover:bg-neutral-800 border border-dashed border-neutral-700 rounded-xl text-xs text-neutral-300 flex items-center justify-center gap-1.5 cursor-pointer">
-                                  <ImagePlus className="w-3.5 h-3.5 text-emerald-400" />
-                                  <span>Upload Foto</span>
-                                  <input
-                                    type="file"
-                                    accept="image/*"
-                                    onChange={(e) => handleGeckoPhotoUpload(entry.id, e)}
-                                    className="hidden"
-                                  />
-                                </label>
-                              )}
-                              {entry.photoUrl && (
-                                <div className="mt-2 rounded-xl overflow-hidden bg-neutral-900 border border-neutral-800 p-1.5 space-y-1">
-                                  <img
-                                    src={entry.photoUrl}
-                                    alt={entry.geckoName || 'Preview Foto Gecko'}
-                                    className="w-full max-h-48 object-contain rounded-lg bg-black mx-auto"
-                                  />
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setRegGeckos((prev) =>
-                                        prev.map((g) =>
-                                          g.id === entry.id ? { ...g, photoUrl: undefined } : g
-                                        )
-                                      )
-                                    }
-                                    className="w-full text-[11px] text-rose-400 hover:text-rose-300 font-semibold text-center cursor-pointer"
-                                  >
-                                    Hapus Foto
-                                  </button>
-                                </div>
-                              )}
+                              <div className="grid grid-cols-3 gap-2">
+                                {(
+                                  [
+                                    { angle: 'top' as const, label: 'Tampak Atas', url: entry.photoTopUrl || entry.photoUrl },
+                                    { angle: 'side' as const, label: 'Tampak Samping', url: entry.photoSideUrl },
+                                    { angle: 'front' as const, label: 'Tampak Depan', url: entry.photoFrontUrl }
+                                  ]
+                                ).map((slot) => (
+                                  <div key={slot.angle} className="space-y-1">
+                                    {!slot.url ? (
+                                      <label className="w-full min-h-[72px] p-1.5 bg-neutral-900 hover:bg-neutral-800 border border-dashed border-neutral-700 rounded-xl text-[10px] text-neutral-300 flex flex-col items-center justify-center gap-1 text-center cursor-pointer">
+                                        <ImagePlus className="w-3.5 h-3.5 text-emerald-400" />
+                                        <span className="leading-tight font-semibold">{slot.label}</span>
+                                        <input
+                                          type="file"
+                                          accept="image/*"
+                                          onChange={(e) => handleGeckoAnglePhotoUpload(entry.id, slot.angle, e)}
+                                          className="hidden"
+                                        />
+                                      </label>
+                                    ) : (
+                                      <div className="rounded-xl overflow-hidden bg-neutral-900 border border-emerald-500/40 p-1 space-y-1">
+                                        <img
+                                          src={slot.url}
+                                          alt={slot.label}
+                                          className="w-full h-14 object-cover rounded-lg bg-black"
+                                        />
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setRegGeckos((prev) =>
+                                              prev.map((g) => {
+                                                if (g.id !== entry.id) return g;
+                                                if (slot.angle === 'top') {
+                                                  return { ...g, photoTopUrl: undefined, photoUrl: undefined };
+                                                }
+                                                if (slot.angle === 'side') {
+                                                  return { ...g, photoSideUrl: undefined };
+                                                }
+                                                return { ...g, photoFrontUrl: undefined };
+                                              })
+                                            )
+                                          }
+                                          className="w-full text-[9px] text-rose-400 hover:text-rose-300 font-bold text-center cursor-pointer"
+                                        >
+                                          Hapus
+                                        </button>
+                                      </div>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
                             </div>
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-neutral-300 mb-1">
+                              Catatan Peserta untuk Panitia Screening (Opsional)
+                            </label>
+                            <textarea
+                              rows={2}
+                              value={entry.participantNote || ''}
+                              onChange={(e) =>
+                                setRegGeckos((prev) =>
+                                  prev.map((g) =>
+                                    g.id === entry.id ? { ...g, participantNote: e.target.value } : g
+                                  )
+                                )
+                              }
+                              placeholder="Contoh: Ekor original, kondisi sehat & nafsu makan baik..."
+                              className="w-full px-3 py-2 bg-neutral-900 border border-neutral-800 rounded-xl text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-emerald-500"
+                            />
                           </div>
                         </div>
                       ))}
@@ -5430,9 +5563,15 @@ export const DiscussionForumModal: React.FC<DiscussionForumModalProps> = ({
                       )}
                     </div>
 
+                    {payStatus === 'paid' && !ticketCode && (
+                      <p className="text-xs text-emerald-300 leading-relaxed text-justify">
+                        <strong>Pembayaran Valid</strong> — E-Ticket akan diterbitkan otomatis setelah seluruh hewan dinyatakan <strong>Lolos Screening</strong> oleh Panitia Grading &amp; Screening.
+                      </p>
+                    )}
+
                     {payStatus === 'pending_verification' && (
                       <p className="text-xs text-amber-300 leading-relaxed text-justify">
-                        Bukti pembayaran Anda telah disimpan dan sedang diperiksa oleh Panitia. E-Ticket akan diterbitkan otomatis setelah pembayaran disetujui.
+                        Bukti pembayaran Anda telah disimpan dan sedang diperiksa oleh Panitia. E-Ticket akan diterbitkan otomatis setelah pembayaran disetujui dan hewan Lolos Screening.
                       </p>
                     )}
 
@@ -5527,35 +5666,162 @@ export const DiscussionForumModal: React.FC<DiscussionForumModalProps> = ({
                   </div>
                   {participant.geckos && participant.geckos.length > 0 ? (
                     <div className="space-y-2">
-                      {participant.geckos.map((g, i) => (
-                        <div
-                          key={g.id || i}
-                          className="p-3 rounded-xl bg-neutral-950 border border-neutral-800 flex items-center justify-between gap-2 text-xs"
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            {g.photoUrl && (
-                              <img
-                                src={g.photoUrl}
-                                alt={g.geckoName}
-                                className="w-10 h-10 rounded-lg object-cover border border-neutral-800 shrink-0"
-                              />
-                            )}
-                            <div className="min-w-0">
-                              <div className="font-bold text-white truncate">
-                                {g.entryCode ? `[${g.entryCode}] ` : ''}
-                                {g.geckoName} · {g.morph}
+                      {participant.geckos.map((g, i) => {
+                        const scrStatus = g.screeningStatus || 'pending_screening';
+                        const isNeedsRevision = scrStatus === 'needs_revision';
+                        const isResubmittingThis = resubmitTargetGeckoId === g.id;
+                        const scrLabel =
+                          scrStatus === 'passed'
+                            ? 'Lolos Screening'
+                            : scrStatus === 'needs_revision'
+                            ? 'Perlu Perbaikan Foto'
+                            : scrStatus === 'failed'
+                            ? 'Tidak Lolos Screening'
+                            : 'Menunggu Screening';
+                        const scrClass =
+                          scrStatus === 'passed'
+                            ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                            : scrStatus === 'needs_revision'
+                            ? 'bg-orange-500/15 text-orange-300 border-orange-500/30'
+                            : scrStatus === 'failed'
+                            ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+                            : 'bg-amber-500/15 text-amber-300 border-amber-500/30';
+
+                        return (
+                          <div
+                            key={g.id || i}
+                            className="p-3 rounded-xl bg-neutral-950 border border-neutral-800 space-y-2 text-xs"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                {(g.photoTopUrl || g.photoUrl) && (
+                                  <img
+                                    src={g.photoTopUrl || g.photoUrl}
+                                    alt={g.geckoName}
+                                    className="w-10 h-10 rounded-lg object-cover border border-neutral-800 shrink-0"
+                                  />
+                                )}
+                                <div className="min-w-0">
+                                  <div className="font-bold text-white truncate">
+                                    {g.entryCode ? `[${g.entryCode}] ` : ''}
+                                    {g.geckoName} · {g.morph}
+                                  </div>
+                                  <div className="text-[11px] text-neutral-400">
+                                    {g.species} · {g.sex}
+                                    {g.weight ? ` · ${g.weight}` : ''}
+                                  </div>
+                                </div>
                               </div>
-                              <div className="text-[11px] text-neutral-400">
-                                {g.species} · {g.sex}
-                                {g.weight ? ` · ${g.weight}` : ''}
+                              <div className="flex flex-col items-end gap-1 shrink-0">
+                                <span className="px-2 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold">
+                                  {g.eventClass}
+                                </span>
+                                <span className={`px-2 py-0.5 rounded-md border text-[9px] font-bold ${scrClass}`}>
+                                  {scrLabel}
+                                </span>
                               </div>
                             </div>
+
+                            {g.screeningNote && (
+                              <div className="p-2 rounded-lg bg-neutral-900 border border-neutral-800 text-[11px] text-neutral-300">
+                                <span className="font-bold text-white">Catatan Screening: </span>
+                                {g.screeningNote}
+                                {g.screeningRevisionDeadline && (
+                                  <div className="text-[10px] text-amber-300 mt-0.5">
+                                    Batas perbaikan: {formatIndoDateTime(g.screeningRevisionDeadline)}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+
+                            {isNeedsRevision && isOwnTicket && (
+                              <div className="pt-1">
+                                {!isResubmittingThis ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setResubmitTargetGeckoId(g.id);
+                                      setResubmitTop(undefined);
+                                      setResubmitSide(undefined);
+                                      setResubmitFront(undefined);
+                                      setResubmitNote('');
+                                      setResubmitError(null);
+                                    }}
+                                    className="w-full py-2 px-3 rounded-xl bg-orange-500/15 hover:bg-orange-500/25 border border-orange-500/40 text-orange-300 text-[11px] font-bold cursor-pointer"
+                                  >
+                                    Unggah Ulang Foto Screening
+                                  </button>
+                                ) : (
+                                  <div className="p-3 rounded-xl bg-neutral-900 border border-orange-500/40 space-y-2.5">
+                                    <div className="text-[11px] font-bold text-white">
+                                      Perbaikan Foto Screening — {g.geckoName}
+                                    </div>
+                                    <div className="grid grid-cols-3 gap-2">
+                                      {(
+                                        [
+                                          { angle: 'top' as const, label: 'Tampak Atas', val: resubmitTop },
+                                          { angle: 'side' as const, label: 'Samping', val: resubmitSide },
+                                          { angle: 'front' as const, label: 'Depan', val: resubmitFront }
+                                        ]
+                                      ).map((slot) => (
+                                        <div key={slot.angle}>
+                                          {!slot.val ? (
+                                            <label className="w-full min-h-[60px] p-1 bg-neutral-950 border border-dashed border-neutral-700 rounded-lg text-[10px] text-neutral-300 flex flex-col items-center justify-center gap-0.5 text-center cursor-pointer">
+                                              <ImagePlus className="w-3 h-3 text-emerald-400" />
+                                              <span>{slot.label}</span>
+                                              <input
+                                                type="file"
+                                                accept="image/*"
+                                                onChange={(e) => handleResubmitAngleUpload(slot.angle, e)}
+                                                className="hidden"
+                                              />
+                                            </label>
+                                          ) : (
+                                            <div className="rounded-lg overflow-hidden border border-emerald-500/40 p-0.5 bg-neutral-950">
+                                              <img
+                                                src={slot.val}
+                                                alt={slot.label}
+                                                className="w-full h-12 object-cover rounded"
+                                              />
+                                            </div>
+                                          )}
+                                        </div>
+                                      ))}
+                                    </div>
+                                    <input
+                                      type="text"
+                                      value={resubmitNote}
+                                      onChange={(e) => setResubmitNote(e.target.value)}
+                                      placeholder="Catatan tambahan perbaikan (opsional)"
+                                      className="w-full px-2.5 py-1.5 rounded-lg bg-neutral-950 border border-neutral-800 text-[11px] text-white placeholder-neutral-500 focus:outline-none focus:border-emerald-500"
+                                    />
+                                    {resubmitError && (
+                                      <p className="text-[11px] text-rose-300 font-semibold">{resubmitError}</p>
+                                    )}
+                                    <div className="flex items-center gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() => setResubmitTargetGeckoId(null)}
+                                        className="flex-1 py-1.5 rounded-lg bg-neutral-800 text-neutral-300 text-[11px] font-bold cursor-pointer"
+                                      >
+                                        Batal
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={isSubmittingResubmit}
+                                        onClick={() => handleSubmitScreeningResubmit(ticketPost.id, g.id)}
+                                        className="flex-1 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-neutral-950 text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                                      >
+                                        {isSubmittingResubmit ? 'Mengirim...' : 'Kirim Foto Perbaikan'}
+                                      </button>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            )}
                           </div>
-                          <span className="px-2 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold shrink-0">
-                            {g.eventClass}
-                          </span>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   ) : (
                     <p className="text-xs text-neutral-500">Terdaftar sebagai peserta reguler.</p>

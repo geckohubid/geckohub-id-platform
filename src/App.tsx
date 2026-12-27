@@ -36,6 +36,7 @@ import {
   computeSellerDealsCountByUserId,
   resolveUserId
 } from './utils/transactionMonitoring';
+import { formatIndonesianJoinDate } from './utils/formatJoinDate';
 import {
   applyAppLanguage,
   AppLanguage,
@@ -484,55 +485,10 @@ export default function App() {
     return b;
   };
 
-  // Official primary breeder profile (Omah Reptile Malang / Rian Gecko Farm)
-  const DEFAULT_PRIMARY_BREEDER: SellerInfo = {
-    name: 'Rian Gecko Farm',
-    farmName: 'Omah Reptile Malang',
-    location: 'Malang, Jawa Timur',
-    phone: '081234567890',
-    rating: 0,
-    dealsCount: 0,
-    totalSales: 0,
-    joinDate: 'Maret 2022',
-    specialty: 'Pure Black Night & High Melanistic Specialist',
-    bio: 'Breeder berpengalaman 6+ tahun berfokus pada seleksi genetik Black Night kualitas kontes dan indukan prospek.',
-    positiveReviewPercent: 99,
-    verified: true,
-    uniqueCode: 'GH-784291',
-    instagram: '@omahrepgeck',
-    youtube: '@OmahRepgeckOfficial',
-    facebook: 'omahrepgeck.malang'
-  };
-
-  // Registered Breeder profile (Restores saved avatar & cover background across logouts)
-  const [currentBreeder, setCurrentBreeder] = useState<SellerInfo | null>(() => {
-    try {
-      const saved = localStorage.getItem('geckohub_current_breeder');
-      if (saved) {
-        const parsed: SellerInfo = JSON.parse(saved);
-        if (parsed.farmName && parsed.farmName.toLowerCase() !== 'tester') {
-          return restoreSavedBreederMedia(parsed);
-        }
-      }
-    } catch {
-      // fallback
-    }
-    const def = restoreSavedBreederMedia(DEFAULT_PRIMARY_BREEDER);
-    safeLocalStorageSetItem('geckohub_current_breeder', JSON.stringify(def));
-    return def;
-  });
-
-  // Ensure currentBreeder is restored if localStorage had tester dummy account
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem('geckohub_current_breeder');
-      if (!saved || saved.toLowerCase().includes('"tester"')) {
-        const def = restoreSavedBreederMedia(DEFAULT_PRIMARY_BREEDER);
-        setCurrentBreeder(def);
-        safeLocalStorageSetItem('geckohub_current_breeder', JSON.stringify(def));
-      }
-    } catch {}
-  }, []);
+  // Registered Breeder profile — restored securely from server-verified HttpOnly session cookie
+  // (Never auto-login to a hardcoded default account or store uniqueCode in localStorage)
+  const [currentBreeder, setCurrentBreeder] = useState<SellerInfo | null>(null);
+  const [isRestoringSession, setIsRestoringSession] = useState<boolean>(true);
 
   const HIDDEN_NOTIFICATION_TITLES = new Set([
     'pesan resmi admin komunitas',
@@ -886,6 +842,11 @@ export default function App() {
 
   const handleStaffLogout = useCallback(() => {
     setStaffSession(null);
+    void fetch('/api/staff/logout', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'X-Requested-With': 'GeckoHub' }
+    }).catch(() => {});
     try {
       sessionStorage.removeItem('geckohub_admin_token');
     } catch {
@@ -893,6 +854,100 @@ export default function App() {
     }
     showToast('Anda telah keluar dari sesi petugas.');
   }, [showToast]);
+
+  // Restore persistent breeder & staff sessions cleanly on app startup/refresh
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const [breederRes, staffRes] = await Promise.all([
+          fetch('/api/breeder/session', { credentials: 'include' }).catch(() => null),
+          fetch('/api/staff/session', { credentials: 'include' }).catch(() => null)
+        ]);
+
+        let restoredFromServerCookie = false;
+        if (breederRes && breederRes.ok) {
+          const bData = await breederRes.json().catch(() => null);
+          if (!cancelled && bData?.success && bData?.authenticated && bData?.breeder) {
+            setCurrentBreeder(restoreSavedBreederMedia(bData.breeder));
+            restoredFromServerCookie = true;
+          }
+        }
+
+        // One-time cleanup/migration of legacy localStorage entry so no access code stays in localStorage
+        let legacyRaw: string | null = null;
+        try {
+          legacyRaw = localStorage.getItem('geckohub_current_breeder');
+        } catch {}
+
+        if (legacyRaw) {
+          try {
+            localStorage.removeItem('geckohub_current_breeder');
+          } catch {}
+
+          if (!restoredFromServerCookie && !cancelled) {
+            try {
+              const parsed: SellerInfo = JSON.parse(legacyRaw);
+              const legacyCode = String(parsed?.uniqueCode || '').trim().toUpperCase();
+              const legacyFarm = String(parsed?.farmName || '').trim().toLowerCase();
+              const isAutoSeededDefault =
+                legacyCode === 'GH-784291' ||
+                legacyFarm === 'omah reptile malang' ||
+                legacyFarm === 'tester';
+              if (legacyCode && !isAutoSeededDefault) {
+                const migrateRes = await fetch('/api/breeder/auth', {
+                  method: 'POST',
+                  credentials: 'include',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ code: legacyCode })
+                });
+                const migrateData = await migrateRes.json().catch(() => null);
+                if (!cancelled && migrateRes.ok && migrateData?.success && migrateData?.breeder) {
+                  setCurrentBreeder(restoreSavedBreederMedia(migrateData.breeder));
+                }
+              }
+            } catch {
+              // ignore corrupt legacy storage entry
+            }
+          }
+        }
+
+        if (staffRes && staffRes.ok && !cancelled) {
+          const sData = await staffRes.json().catch(() => null);
+          if (sData?.success && sData?.authenticated && sData?.role && sData?.token) {
+            if (sData.role === 'admin') {
+              setStaffSession({
+                role: 'admin',
+                token: sData.token,
+                actorName: sData.actorName || 'Admin Utama'
+              });
+            } else if (sData.role === 'panitia') {
+              setStaffSession({
+                role: 'panitia',
+                token: sData.token,
+                actorName: sData.actorName || 'Panitia',
+                account: sData.account || null
+              });
+            } else if (sData.role === 'judge') {
+              setStaffSession({
+                role: 'judge',
+                token: sData.token,
+                actorName: sData.actorName || 'Juri',
+                account: sData.account || null
+              });
+            }
+          }
+        }
+      } finally {
+        if (!cancelled) {
+          setIsRestoringSession(false);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -932,7 +987,6 @@ export default function App() {
     if (currentBreeder && currentBreeder.farmName.toLowerCase() === farmKey) {
       const updatedBreeder = { ...currentBreeder, rating: avgRating, positiveReviewPercent: posPercent };
       setCurrentBreeder(updatedBreeder);
-      safeLocalStorageSetItem('geckohub_current_breeder', JSON.stringify(updatedBreeder));
     }
     if (selectedBreeder && selectedBreeder.farmName.toLowerCase() === farmKey) {
       setSelectedBreeder(prev => prev ? { ...prev, rating: avgRating, positiveReviewPercent: posPercent } : prev);
@@ -971,7 +1025,6 @@ export default function App() {
     if (currentBreeder && currentBreeder.farmName.toLowerCase() === farmKey) {
       const updatedBreeder = { ...currentBreeder, rating: avgRating, positiveReviewPercent: posPercent };
       setCurrentBreeder(updatedBreeder);
-      safeLocalStorageSetItem('geckohub_current_breeder', JSON.stringify(updatedBreeder));
     }
     if (selectedBreeder && selectedBreeder.farmName.toLowerCase() === farmKey) {
       setSelectedBreeder(prev => prev ? { ...prev, rating: avgRating, positiveReviewPercent: posPercent } : prev);
@@ -1015,11 +1068,29 @@ export default function App() {
       )
     );
 
+    const prevJoinDate =
+      (isEditingCurrent ? currentBreeder?.joinDate : undefined) ||
+      selectedBreeder?.joinDate ||
+      updatedSeller.joinDate;
+    const prevCreatedAt =
+      (isEditingCurrent ? currentBreeder?.createdAt : undefined) ||
+      selectedBreeder?.createdAt ||
+      updatedSeller.createdAt;
+    const prevAccountCreatedAt =
+      (isEditingCurrent ? currentBreeder?.accountCreatedAt : undefined) ||
+      selectedBreeder?.accountCreatedAt ||
+      updatedSeller.accountCreatedAt;
+    const safeUpdatedSeller: SellerInfo = {
+      ...updatedSeller,
+      joinDate: prevJoinDate,
+      createdAt: prevCreatedAt,
+      accountCreatedAt: prevAccountCreatedAt
+    };
+
     if (isEditingCurrent) {
-      setCurrentBreeder(updatedSeller);
-      safeLocalStorageSetItem('geckohub_current_breeder', JSON.stringify(updatedSeller));
+      setCurrentBreeder(safeUpdatedSeller);
     }
-    setSelectedBreeder(updatedSeller);
+    setSelectedBreeder(safeUpdatedSeller);
 
     // Update matching geckos (match by uniqueCode, current/previous farmName, or name)
     setGeckos(prev => prev.map(g => {
@@ -1036,7 +1107,7 @@ export default function App() {
       if (matchesUpdated) {
         return {
           ...g,
-          seller: { ...g.seller, ...updatedSeller }
+          seller: { ...g.seller, ...safeUpdatedSeller }
         };
       }
       return g;
@@ -1142,7 +1213,6 @@ export default function App() {
       const nextDeals = resolveSellerDeals(prev);
       if (prev.dealsCount === nextDeals) return prev;
       const updated = { ...prev, dealsCount: nextDeals };
-      safeLocalStorageSetItem('geckohub_current_breeder', JSON.stringify(updated));
       return updated;
     });
 
@@ -1241,6 +1311,9 @@ export default function App() {
                 serverUserMap.delete(lu.id);
                 return {
                   ...lu,
+                  joinDate: su.joinDate || lu.joinDate,
+                  createdAt: su.createdAt || lu.createdAt,
+                  accountCreatedAt: su.accountCreatedAt || lu.accountCreatedAt,
                   isBlacklisted: su.isBlacklisted,
                   blacklistReason: su.blacklistReason,
                   blacklistedAt: su.blacklistedAt,
@@ -1604,7 +1677,16 @@ export default function App() {
           phone: '0812' + Math.floor(10000000 + Math.random() * 90000000),
           role: 'buyer',
           location: 'Indonesia',
-          joinDate: new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }),
+          joinDate:
+            formatIndonesianJoinDate(now) ||
+            new Date(now).toLocaleDateString('id-ID', {
+              timeZone: 'Asia/Jakarta',
+              day: 'numeric',
+              month: 'long',
+              year: 'numeric'
+            }),
+          createdAt: new Date(now).toISOString(),
+          accountCreatedAt: new Date(now).toISOString(),
           dealsCount: 0,
           listingsCount: 0,
           bidsCount: 1,
@@ -1915,9 +1997,74 @@ export default function App() {
     } catch {}
 
     setCurrentBreeder(breeder);
-    safeLocalStorageSetItem('geckohub_current_breeder', JSON.stringify(breeder));
+    try {
+      localStorage.removeItem('geckohub_current_breeder');
+    } catch {}
+
+    // Register breeder on backend DB and establish persistent HttpOnly session cookie
+    void fetch('/api/breeder/register', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(breeder)
+    })
+      .then((res) => res.json().catch(() => null))
+      .then((data) => {
+        if (!data?.success || !data?.breeder) return;
+        const authoritativeBreeder: SellerInfo = {
+          ...breeder,
+          joinDate: data.breeder.joinDate || breeder.joinDate,
+          createdAt: data.breeder.createdAt || breeder.createdAt,
+          accountCreatedAt: data.breeder.accountCreatedAt || breeder.accountCreatedAt
+        };
+        setCurrentBreeder((prev) =>
+          prev && prev.uniqueCode === authoritativeBreeder.uniqueCode
+            ? {
+                ...prev,
+                joinDate: authoritativeBreeder.joinDate,
+                createdAt: authoritativeBreeder.createdAt,
+                accountCreatedAt: authoritativeBreeder.accountCreatedAt
+              }
+            : prev
+        );
+        setSelectedBreeder((prev) =>
+          prev && prev.uniqueCode === authoritativeBreeder.uniqueCode
+            ? {
+                ...prev,
+                joinDate: authoritativeBreeder.joinDate,
+                createdAt: authoritativeBreeder.createdAt,
+                accountCreatedAt: authoritativeBreeder.accountCreatedAt
+              }
+            : prev
+        );
+        if (data.user?.id) {
+          setUsers((prev) =>
+            prev.map((u) =>
+              u.uniqueCode && authoritativeBreeder.uniqueCode && u.uniqueCode === authoritativeBreeder.uniqueCode
+                ? {
+                    ...u,
+                    joinDate: data.user.joinDate || u.joinDate,
+                    createdAt: data.user.createdAt || u.createdAt,
+                    accountCreatedAt: data.user.accountCreatedAt || u.accountCreatedAt
+                  }
+                : u
+            )
+          );
+        }
+      })
+      .catch(() => {});
 
     // Register breeder in user accounts directory for Admin monitoring
+    const regCreatedAt = breeder.accountCreatedAt || breeder.createdAt || new Date().toISOString();
+    const regJoinDate =
+      formatIndonesianJoinDate(regCreatedAt) ||
+      formatIndonesianJoinDate(breeder.joinDate) ||
+      new Date(regCreatedAt).toLocaleDateString('id-ID', {
+        timeZone: 'Asia/Jakarta',
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric'
+      });
     setUsers(prev => {
       const idx = prev.findIndex(u =>
         (breeder.uniqueCode && u.uniqueCode === breeder.uniqueCode) ||
@@ -1934,18 +2081,15 @@ export default function App() {
           role: 'Breeder',
           farmName: breeder.farmName,
           location: breeder.location,
-          joinDate: new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }),
+          joinDate: regJoinDate,
+          createdAt: regCreatedAt,
+          accountCreatedAt: regCreatedAt,
           dealsCount: breeder.dealsCount || 0,
           rating: breeder.rating || 0,
           isBlacklisted: false,
           notes: breeder.specialty || 'Breeder terverifikasi resmi GeckoHub.',
           uniqueCode: breeder.uniqueCode
         };
-        fetch('/api/bootstrap', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ users: [newBreederUser], transactions: [] })
-        }).catch(() => {});
         return [newBreederUser, ...prev];
       }
       return prev.map((u, i) =>
@@ -1967,10 +2111,20 @@ export default function App() {
     showToast(`Selamat! Akun breeder "${breeder.farmName}" berhasil didaftarkan. Dashboard Anda siap digunakan.`);
   };
 
-  // Sign out from breeder account
+  // Sign out from breeder account & clear persistent server session cookie
   const handleSignOut = () => {
     setCurrentBreeder(null);
     setStaffSession(null);
+    void fetch('/api/breeder/logout', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'X-Requested-With': 'GeckoHub' }
+    }).catch(() => {});
+    void fetch('/api/staff/logout', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'X-Requested-With': 'GeckoHub' }
+    }).catch(() => {});
     try {
       localStorage.removeItem('geckohub_current_breeder');
       sessionStorage.removeItem('geckohub_admin_token');
@@ -1978,78 +2132,58 @@ export default function App() {
       // fallback
     }
     setSelectedBreeder(null);
+    setIsRegisterBreederOpen(true);
     showToast('Anda telah keluar dari akun breeder.');
   };
 
-  // Login back using unique secret code
-  const handleLoginWithCode = (code: string): boolean => {
+  // Login using unique secret code via persistent HttpOnly server session cookie
+  const handleLoginWithCode = async (code: string): Promise<boolean> => {
     const clean = code.trim().toUpperCase();
-    
-    // Check in users list (includes registered breeders)
-    const matchedUser = users.find(u => u.uniqueCode?.toUpperCase() === clean || (u.farmName && u.farmName.toUpperCase() === clean));
-    if (matchedUser) {
-      const baseRestored: SellerInfo = {
-        name: matchedUser.name,
-        farmName: matchedUser.farmName || matchedUser.name,
-        phone: matchedUser.phone,
-        location: matchedUser.location,
-        rating: matchedUser.rating || 0,
-        dealsCount: matchedUser.dealsCount || 0,
-        verified: true,
-        specialty: matchedUser.notes || 'Leopard Gecko & High Morphs',
-        bio: 'Peternakan gecko berfokus pada seleksi genetik indukan berkualitas dan perawatan standar profesional.',
-        uniqueCode: clean
-      };
-      const restored = restoreSavedBreederMedia(baseRestored);
-      setCurrentBreeder(restored);
-      safeLocalStorageSetItem('geckohub_current_breeder', JSON.stringify(restored));
-      setSelectedBreeder(restored);
-      showToast(`Selamat datang kembali, ${restored.farmName}!`);
-      return true;
-    }
+    if (!clean) return false;
 
-    // Default code for Space Gecko
-    if (clean === 'GH-849201' || clean === 'GH-SPACE') {
-      const baseBreeder: SellerInfo = {
-        name: 'Rian Prakoso',
-        farmName: 'Space Gecko',
-        location: 'Malang, Jawa Timur',
-        phone: '081234567890',
-        rating: 0,
-        dealsCount: 0,
-        verified: true,
-        specialty: 'Pure Black Night & High Morphs',
-        bio: 'Peternakan gecko berfokus pada seleksi genetik indukan berkualitas dan perawatan standar profesional.',
-        uniqueCode: 'GH-849201'
-      };
-      const defaultBreeder = restoreSavedBreederMedia(baseBreeder);
-      setCurrentBreeder(defaultBreeder);
-      safeLocalStorageSetItem('geckohub_current_breeder', JSON.stringify(defaultBreeder));
-      setSelectedBreeder(defaultBreeder);
-      showToast(`Selamat datang kembali, ${defaultBreeder.farmName}!`);
-      return true;
-    }
-
-    // Default code for Omah Reptile Malang
-    if (clean === 'GH-784291' || clean === 'GH-OMAH') {
-      const baseOmah: SellerInfo = {
-        name: 'Rian Gecko Farm',
-        farmName: 'Omah Reptile Malang',
-        location: 'Malang, Jawa Timur',
-        phone: '081234567890',
-        rating: 0,
-        dealsCount: 0,
-        verified: true,
-        specialty: 'Leopard Gecko & Crested Gecko High Morphs',
-        bio: 'Peternakan gecko berfokus pada seleksi genetik indukan berkualitas dan perawatan standar profesional.',
-        uniqueCode: 'GH-784291'
-      };
-      const omahBreeder = restoreSavedBreederMedia(baseOmah);
-      setCurrentBreeder(omahBreeder);
-      safeLocalStorageSetItem('geckohub_current_breeder', JSON.stringify(omahBreeder));
-      setSelectedBreeder(omahBreeder);
-      showToast(`Selamat datang kembali, ${omahBreeder.farmName}!`);
-      return true;
+    try {
+      const res = await fetch('/api/breeder/auth', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: clean })
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success && data?.breeder) {
+        try {
+          localStorage.removeItem('geckohub_current_breeder');
+        } catch {}
+        const restored = restoreSavedBreederMedia(data.breeder);
+        setCurrentBreeder(restored);
+        setSelectedBreeder(restored);
+        showToast(`Selamat datang kembali, ${restored.farmName}!`);
+        return true;
+      }
+    } catch {
+      // Network error fallback: verify only against existing local user list in memory without storing code in localStorage
+      const matchedUser = users.find((u) => u.uniqueCode?.toUpperCase() === clean);
+      if (matchedUser) {
+        const baseRestored: SellerInfo = {
+          name: matchedUser.name,
+          farmName: matchedUser.farmName || matchedUser.name,
+          phone: matchedUser.phone,
+          location: matchedUser.location,
+          rating: matchedUser.rating || 0,
+          dealsCount: matchedUser.dealsCount || 0,
+          joinDate: matchedUser.joinDate || undefined,
+          createdAt: matchedUser.createdAt || undefined,
+          accountCreatedAt: matchedUser.accountCreatedAt || undefined,
+          verified: true,
+          specialty: matchedUser.notes || 'Leopard Gecko & High Morphs',
+          bio: 'Peternakan gecko berfokus pada seleksi genetik indukan berkualitas dan perawatan standar profesional.',
+          uniqueCode: clean
+        };
+        const restored = restoreSavedBreederMedia(baseRestored);
+        setCurrentBreeder(restored);
+        setSelectedBreeder(restored);
+        showToast(`Selamat datang kembali, ${restored.farmName}!`);
+        return true;
+      }
     }
 
     return false;
@@ -2113,7 +2247,10 @@ export default function App() {
   const handleOpenAdmin = useCallback(() => setIsAdminModalOpen(true), []);
   const handleOpenAboutUs = useCallback(() => setIsAboutUsOpen(true), []);
   const handleOpenDiscussionForum = useCallback(() => setIsDiscussionForumOpen(true), []);
+  const isRestoringSessionRef = useRef(isRestoringSession);
+  isRestoringSessionRef.current = isRestoringSession;
   const handleOpenRegisterOrProfile = useCallback(() => {
+    if (isRestoringSessionRef.current) return;
     if (currentBreederRef.current) {
       setSelectedBreeder(currentBreederRef.current);
     } else {
@@ -2185,7 +2322,9 @@ export default function App() {
       phone: matchedUser?.phone || '-',
       rating: matchedUser?.rating ?? 0,
       dealsCount: matchedUser?.dealsCount ?? 0,
-      joinDate: matchedUser?.joinDate || 'Member GeckoHub.Id',
+      joinDate: matchedUser?.joinDate || undefined,
+      createdAt: matchedUser?.createdAt || undefined,
+      accountCreatedAt: matchedUser?.accountCreatedAt || undefined,
       verified: Boolean(matchedUser?.verified),
       avatar: matchedUser?.avatar,
       specialty: matchedUser?.notes || 'Kolektor & Pemenang Lelang GeckoHub.Id',
@@ -2240,6 +2379,7 @@ export default function App() {
         blacklistedCount={blacklistedCount}
         onSelectBreeder={setSelectedBreeder}
         currentBreeder={currentBreeder}
+        isRestoringSession={isRestoringSession}
         activeAuctionsCount={activeAuctionsCount}
         theme={theme}
         onToggleTheme={handleToggleTheme}
@@ -2639,9 +2779,32 @@ export default function App() {
 
         {selectedBreeder && (() => {
           const matchedBlacklistUser = isUserBlacklisted(selectedBreeder.farmName || selectedBreeder.name);
+          const matchedProfileUser = users.find((u) => {
+            if (selectedBreeder.uniqueCode && u.uniqueCode) {
+              return u.uniqueCode.trim().toUpperCase() === selectedBreeder.uniqueCode.trim().toUpperCase();
+            }
+            const targetFarm = (selectedBreeder.farmName || '').trim().toLowerCase();
+            if (targetFarm && u.farmName && u.farmName.trim().toLowerCase() === targetFarm) return true;
+            const targetName = (selectedBreeder.name || '').trim().toLowerCase();
+            return Boolean(targetName && u.name.trim().toLowerCase() === targetName);
+          });
+          const resolvedSelectedBreeder: SellerInfo = {
+            ...selectedBreeder,
+            accountCreatedAt:
+              matchedProfileUser?.accountCreatedAt ||
+              selectedBreeder.accountCreatedAt ||
+              matchedProfileUser?.createdAt ||
+              selectedBreeder.createdAt,
+            createdAt:
+              matchedProfileUser?.createdAt ||
+              selectedBreeder.createdAt ||
+              matchedProfileUser?.accountCreatedAt ||
+              selectedBreeder.accountCreatedAt,
+            joinDate: matchedProfileUser?.joinDate || selectedBreeder.joinDate
+          };
           return (
             <BreederProfileModal
-              seller={selectedBreeder}
+              seller={resolvedSelectedBreeder}
               onClose={() => setSelectedBreeder(null)}
               geckos={geckos}
               onSelectGecko={setSelectedGecko}
@@ -2675,7 +2838,7 @@ export default function App() {
           );
         })()}
 
-        {isRegisterBreederOpen && (
+        {isRegisterBreederOpen && !isRestoringSession && (
           <RegisterBreederModal
             isOpen={isRegisterBreederOpen}
             onClose={() => setIsRegisterBreederOpen(false)}
@@ -2890,7 +3053,9 @@ export default function App() {
                     rating: matchedUser.rating || 0,
                     dealsCount: matchedUser.dealsCount || 0,
                     totalSales: matchedUser.dealsCount || 0,
-                    joinDate: matchedUser.joinDate || '2026',
+                    joinDate: matchedUser.joinDate || undefined,
+                    createdAt: matchedUser.createdAt || undefined,
+                    accountCreatedAt: matchedUser.accountCreatedAt || undefined,
                     specialty: 'Breeder Terverifikasi GeckoHub.Id',
                     bio: '',
                     positiveReviewPercent: 100,

@@ -32,6 +32,8 @@ export interface SellerInfo {
   phone: string;
   farmName: string;
   joinDate?: string;
+  createdAt?: string;
+  accountCreatedAt?: string;
   totalSales?: number;
   specialty?: string;
   bio?: string;

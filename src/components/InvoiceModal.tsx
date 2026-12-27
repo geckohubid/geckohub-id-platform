@@ -56,14 +56,8 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
   sellerPhone: propSellerPhone,
   users
 }) => {
-  // Ambil data akun breeder yang sedang login di sistem
-  const activeBreeder: SellerInfo | null = propBreeder !== undefined ? propBreeder : (() => {
-    try {
-      const raw = localStorage.getItem('geckohub_current_breeder');
-      if (raw) return JSON.parse(raw);
-    } catch {}
-    return null;
-  })();
+  // Ambil data akun breeder yang sedang login dari state sesi aktif (tanpa membaca localStorage)
+  const activeBreeder: SellerInfo | null = propBreeder ?? null;
 
   const [activeTx, setActiveTx] = useState<RekberTransaction>(() => {
     if (transaction?.orderId) {
